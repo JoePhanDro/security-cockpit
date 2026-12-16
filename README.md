@@ -208,3 +208,7 @@ Erinnerungen: `crontab -e` → `0 8-17 * * 1-5 ~/security-cockpit/scripts/notify
 | Agents / Commands | `.opencode/agents/`, `.opencode/commands/` (neue Commands erscheinen automatisch) |
 | Tabellen eurer Umgebung | `vault/Cockpit/90-Kontext/kql-schema.md` |
 | Repos | `vault/Cockpit/90-Kontext/repos.md` |
+
+## Lizenz
+
+MIT – siehe [LICENSE](LICENSE). Lizenzierte Normen (z. B. ISO/IEC 27005) und interne Mindeststandards sind **nicht** Teil des Repos und gehören nicht hinein.
