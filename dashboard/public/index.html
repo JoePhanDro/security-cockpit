@@ -65,7 +65,7 @@
       <div id="cmdDesc" class="hint"></div>
       <textarea id="cmdArgs" rows="2" placeholder="Argumente, z. B. INC-2026-001 oder Beschreibung …"></textarea>
       <div class="row"><button id="cmdRun">Starten</button></div>
-      <h3>Jobs</h3>
+      <h3>Jobs <button class="mini ghost" id="retroBtn" title="Kennzahlen aus Job-Logs und Git (letzte 14 Tage)">Kennzahlen</button></h3>
       <div id="jobs" class="list"></div>
     </section>
 
@@ -73,6 +73,7 @@
       <h2>Risk Assessments · ISO/IEC 27005
         <button class="mini ghost" id="raSources" title="ISO 27005 + Mindeststandard aus methodik/quellen extrahieren">Quellen extrahieren</button>
         <button class="mini ghost" id="raInspect" title="Spalten des Excel-Registers anzeigen">Register prüfen</button>
+        <button class="mini ghost" id="msBtn" title="Anforderungs-Index, Referenzprüfung, Abdeckung">Mindeststandard</button>
       </h2>
       <div class="row">
         <input id="raTitle" placeholder="Neues Assessment: Titel, z. B. „Kundenportal Relaunch“">
@@ -123,8 +124,13 @@
       <div id="posture"></div>
     </section>
 
+    <section class="card" id="cloudChecksCard">
+      <h2>Cloud-Checks · Resource Graph <button class="mini ghost" id="ccRunAll" title="Alle Checks ausführen (az graph query)">alle ausführen</button></h2>
+      <div id="cloudChecks" class="list"></div>
+    </section>
+
     <section class="card wide" id="kqlCard">
-      <h2>KQL-Library <button class="mini ghost" id="kqlTables" title="Prüft per Usage-Tabelle, welche Tabellen im Workspace Daten haben">Tabellen prüfen</button> <button class="mini ghost" data-prefill="kql-new">+ neu</button></h2>
+      <h2>KQL-Library <button class="mini ghost" id="mitreBtn" title="Techniken aus Threat Models gegen KQL-Library">MITRE-Abdeckung</button> <button class="mini ghost" id="kqlTables" title="Prüft per Usage-Tabelle, welche Tabellen im Workspace Daten haben">Tabellen prüfen</button> <button class="mini ghost" data-prefill="kql-new">+ neu</button></h2>
       <div id="kqlTablesMsg" class="hint"></div>
       <input id="kqlFilter" type="search" placeholder="Filter: Titel, Tabelle, MITRE, Produkt …">
       <div id="kql" class="table-wrap"></div>

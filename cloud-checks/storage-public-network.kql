@@ -1,0 +1,10 @@
+// id: storage-public-network
+// title: Storage Accounts aus allen Netzen erreichbar
+// severity: mittel
+// scope: azure
+// description: Öffentlicher Netzwerkzugriff aktiv und Firewall-Standardaktion „Allow“.
+// remediation: Private Endpoints oder Netzwerkregeln (defaultAction=Deny) verwenden.
+resources
+| where type =~ 'microsoft.storage/storageaccounts'
+| where tostring(properties.publicNetworkAccess) !~ 'Disabled' and tostring(properties.networkAcls.defaultAction) =~ 'Allow'
+| project subscriptionId, resourceGroup, name, location

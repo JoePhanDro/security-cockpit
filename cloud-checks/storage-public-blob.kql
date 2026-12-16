@@ -1,0 +1,10 @@
+// id: storage-public-blob
+// title: Storage Accounts mit erlaubtem anonymem Blob-Zugriff
+// severity: hoch
+// scope: azure
+// description: allowBlobPublicAccess ist aktiv – Container können öffentlich lesbar gemacht werden.
+// remediation: allowBlobPublicAccess=false setzen (Azure Policy „Storage account public access should be disallowed“).
+resources
+| where type =~ 'microsoft.storage/storageaccounts'
+| where tobool(properties.allowBlobPublicAccess) == true
+| project subscriptionId, resourceGroup, name, location

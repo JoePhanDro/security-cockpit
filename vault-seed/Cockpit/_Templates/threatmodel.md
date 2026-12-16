@@ -35,6 +35,8 @@ flowchart LR
 ```
 
 ## Elemente
+<!-- IDs: E-n External Entity · P-n Prozess · D-n Datenspeicher · TB-n Trust Boundary (auch hier eintragen)
+     Prüfen: node dashboard/cli.mjs tm-check <datei> · Export für Precogly: node dashboard/cli.mjs tm-export <datei> -->
 | ID | Typ | Name | Beschreibung | Trust Zone |
 |---|---|---|---|---|
 
@@ -43,6 +45,7 @@ flowchart LR
 |---|---|---|---|---|---|---|
 
 ## Threats
+<!-- STRIDE als Buchstaben (S, T, R, I, D, E) oder Namen; Elemente/Controls als IDs, mehrere mit Komma -->
 | ID | STRIDE | Elemente | Szenario | MITRE | L | K | Niveau | Controls |
 |---|---|---|---|---|---|---|---|---|
 

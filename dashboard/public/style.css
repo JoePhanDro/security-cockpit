@@ -180,3 +180,5 @@ tr.clickable { cursor: pointer; }
 .drawer-body input.preset { border-color: var(--ok); }
 .drawer-body label.inline { flex-direction: row; align-items: center; gap: 6px; }
 .drawer-body label.inline input { width: auto; }
+.drawer-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0 0 12px; }
+tr.warnrow td { color: var(--warn); }

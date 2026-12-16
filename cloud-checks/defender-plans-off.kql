@@ -1,0 +1,10 @@
+// id: defender-plans-off
+// title: Defender-for-Cloud-Pläne im Free-Tier
+// severity: mittel
+// scope: azure
+// description: Workload-Schutzpläne (Server, Storage, Key Vault, SQL …) nicht aktiviert.
+// remediation: Benötigte Pläne gemäß Standard aktivieren (Kosten beachten).
+securityresources
+| where type =~ 'microsoft.security/pricings'
+| where tostring(properties.pricingTier) =~ 'Free'
+| project subscriptionId, plan = name

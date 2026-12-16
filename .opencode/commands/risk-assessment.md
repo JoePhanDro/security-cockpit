@@ -10,7 +10,8 @@ Quellen:
 - Eingänge: `_extract/_index.md` und `_extract/*.md` im RA-Ordner (Originale in `input/`).
   Fehlt `_extract/` oder ist er veraltet, brich ab und melde „Bitte zuerst extrahieren“.
 - ISO/IEC 27005: `methodik/quellen/_text/` (gezielt mit grep durchsuchen).
-- Mindeststandard: `methodik/quellen/_text/` (gezielt durchsuchen, Anforderungs-IDs übernehmen).
+- Mindeststandard: Index per `node dashboard/cli.mjs ms-find "<Thema|ID>"` (IDs, Titel, Seite, muss/soll/kann);
+  Volltext nur gezielt in `methodik/quellen/_text/`. Nach dem Schreiben `node dashboard/cli.mjs ms-check` – nur IDs aus dem Index.
 
 Bestehende Risiken: Lies das führende Register mit `node dashboard/cli.mjs register` (nur lesend). Deckt ein bestehendes
 Register-Risiko denselben Sachverhalt ab, lege kein neues an, sondern führe es unter `related_register_ids` auf

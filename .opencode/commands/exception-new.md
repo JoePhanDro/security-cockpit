@@ -10,8 +10,9 @@ und alle Fehler (✘) beheben.
 
 Ausnahme-Antrag: **$ARGUMENTS**
 
-1. Anforderung im Mindeststandard finden (`methodik/quellen/_text/`, gezielt suchen) und mit Original-Referenz zitieren
-   (nur Kurzfassung).
+1. Anforderung im Mindeststandard finden: `node dashboard/cli.mjs ms-find "<Stichworte oder ID>"` (Index mit ID, Titel,
+   Seite, Verbindlichkeit). Nur IDs aus dem Index verwenden; fehlt der Index, `methodik/quellen/_text/` gezielt durchsuchen
+   und das unter „Offene Entscheidungen“ vermerken. Wortlaut nur als Kurzfassung.
 2. Notiz nach `_Templates/exception.md` in `vault/Cockpit/57-Ausnahmen/` mit der reservierten ID.
 3. System verknüpfen (`systems`), kompensierende Maßnahmen konkret und prüfbar formulieren.
 4. Restrisiko nach `methodik/risk-methodik.md` bewerten. Gibt es ein passendes Register-Risiko

@@ -1,0 +1,18 @@
+// id: nsg-internet-admin-ports
+// title: NSG-Regeln mit Admin-Ports aus dem Internet
+// severity: kritisch
+// scope: azure
+// description: Eingehende Allow-Regeln von Internet/Any auf SSH, RDP, SMB, WinRM, Telnet, RPC/NetBIOS oder „*“.
+// remediation: Zugriff nur über Bastion/VPN/Just-in-Time; Quelle auf bekannte Adressen begrenzen.
+resources
+| where type =~ 'microsoft.network/networksecuritygroups'
+| mv-expand rule = properties.securityRules
+| where tostring(rule.properties.direction) =~ 'Inbound' and tostring(rule.properties.access) =~ 'Allow'
+| extend src = tostring(rule.properties.sourceAddressPrefix), srcs = tostring(rule.properties.sourceAddressPrefixes)
+| where src in~ ('*', 'Internet', '0.0.0.0/0', 'Any') or srcs has '0.0.0.0/0' or srcs has 'Internet'
+| extend ports = iff(isnotempty(rule.properties.destinationPortRange), pack_array(tostring(rule.properties.destinationPortRange)), rule.properties.destinationPortRanges)
+| mv-expand port = ports to typeof(string)
+| extend lo = toint(split(port, '-')[0]), hi = toint(split(port, '-')[1])
+| where port == '*' or port in ('22', '23', '135', '139', '445', '3389', '5985', '5986')
+    or (isnotnull(hi) and ((lo <= 22 and hi >= 22) or (lo <= 445 and hi >= 445) or (lo <= 3389 and hi >= 3389) or (lo <= 5986 and hi >= 5985)))
+| project subscriptionId, resourceGroup, nsg = name, rule = tostring(rule.name), port, source = iff(isnotempty(src), src, srcs)

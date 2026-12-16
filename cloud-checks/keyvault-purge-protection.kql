@@ -1,0 +1,10 @@
+// id: keyvault-purge-protection
+// title: Key Vaults ohne Purge Protection
+// severity: mittel
+// scope: azure
+// description: Ohne Purge Protection können gelöschte Schlüssel/Secrets endgültig entfernt werden (Ransomware/Sabotage).
+// remediation: enablePurgeProtection=true (nicht rückgängig zu machen – vorher abstimmen).
+resources
+| where type =~ 'microsoft.keyvault/vaults'
+| where isnull(properties.enablePurgeProtection) or tobool(properties.enablePurgeProtection) == false
+| project subscriptionId, resourceGroup, name, location

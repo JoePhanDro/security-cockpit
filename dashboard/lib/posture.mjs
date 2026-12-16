@@ -47,7 +47,7 @@ function az(args, timeoutMs = 180_000) {
   });
 }
 
-const graph = (q) => az(["graph", "query", "-q", q.replace(/\n/g, " "), "--first", "1000", "-o", "json"]);
+export const graph = (q) => az(["graph", "query", "-q", q.replace(/\n/g, " "), "--first", "1000", "-o", "json"]);
 const SEVS = ["Critical", "High", "Medium", "Low"];
 
 export class Posture {

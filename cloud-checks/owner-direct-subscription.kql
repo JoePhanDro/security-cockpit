@@ -1,0 +1,11 @@
+// id: owner-direct-subscription
+// title: Dauerhaft aktive Owner-Zuweisungen auf Subscription-Ebene
+// severity: hoch
+// scope: azure
+// description: Aktive (nicht PIM-berechtigte) Owner-Rollenzuweisungen direkt auf Subscriptions.
+// remediation: Owner nur über PIM (eligible, zeitlich begrenzt) und an Gruppen vergeben.
+authorizationresources
+| where type =~ 'microsoft.authorization/roleassignments'
+| extend roleId = tostring(properties.roleDefinitionId), scope = tostring(properties.scope)
+| where roleId endswith '8e3af657-a8ff-443c-a75c-2fe8c4bcb635' and scope matches regex @'^/subscriptions/[^/]+$'
+| project subscriptionId, principalId = tostring(properties.principalId), principalType = tostring(properties.principalType), scope

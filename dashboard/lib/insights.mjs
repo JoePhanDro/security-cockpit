@@ -62,6 +62,7 @@ export function nowImportant({ overview, register, posture }) {
     if (a.due && a.due < d.today && !["exportiert", "freigegeben"].includes(a.status)) add("high", `${a.id} ist überfällig (${a.due})`, { type: "scroll", target: "#raCard" });
   }
 
+  for (const c of overview.cloudChecks || []) if (c.last && !c.last.error && c.last.count > 0 && ["kritisch", "hoch"].includes(c.severity)) add(c.severity === "kritisch" ? "high" : "med", `Cloud-Check „${c.title}“: ${c.last.count} Treffer`, { type: "cloudcheck", id: c.id });
   if (posture?.delta?.high > 0) add("med", `Defender for Cloud: ${posture.delta.high} neue High-Empfehlung(en) seit dem letzten Snapshot`, { type: "scroll", target: "#postureCard" });
   if (overview.lint?.errors) add("med", `${overview.lint.errors} Formatfehler in Notizen (Schema-Prüfung)`, { type: "lint" });
   if ((overview.counts?.inbox || 0) > 10) add("med", `Inbox hat ${overview.counts.inbox} Einträge – /triage`, { type: "job", command: "triage" });

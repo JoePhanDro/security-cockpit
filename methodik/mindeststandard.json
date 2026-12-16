@@ -1,0 +1,15 @@
+{
+  "_hinweis": "Steuert den Anforderungs-Index (node dashboard/cli.mjs ms-index). Muster an euren Mindeststandard anpassen – Hilfe: ms-index --inspect. Der Index bleibt lokal (methodik/quellen/ ist in .gitignore).",
+  "sources": ["mindeststandard"],
+  "patterns": [
+    "^\\s*\\**\\s*(MS[-_ ]?\\d+(?:\\.\\d+)*)\\**[\\s:.)\\-–]+(.{3,})$",
+    "^\\s*#{0,6}\\s*((?:\\d+\\.){1,3}\\d+)\\.?\\s+([A-ZÄÖÜ].{3,})$"
+  ],
+  "idPrefix": "",
+  "skipLinePatterns": ["\\.{4,}\\s*\\d+\\s*$", "^\\s*Seite \\d+ von \\d+\\s*$"],
+  "levels": {
+    "muss": ["MUSS", "MÜSSEN", "DARF NICHT", "DÜRFEN NICHT", "SHALL", "MUST", "ist verpflichtend"],
+    "soll": ["SOLL", "SOLLTE", "SOLLEN", "SOLLTEN", "SHOULD"],
+    "kann": ["KANN", "KÖNNEN", "MAY", "optional"]
+  }
+}

@@ -16,6 +16,10 @@ ggf. IaC-Dateien, die der Nutzer nennt.
 Ergebnis:
 1. `vault/Cockpit/65-ThreatModels/TM-<system>.md` nach `_Templates/threatmodel.md` (Scope, Annahmen, Mermaid-DFD,
    Elemente, Threats, Controls, Risiko-Kandidaten, Detection-Lücken, offene Punkte).
-2. `vault/Cockpit/65-ThreatModels/TM-<system>.cdx.json` gemäß `methodik/tmbom-hinweise.md`; mit `jq empty` prüfen.
+2. **Prüfung und Export per Code (Pflicht):** `node dashboard/cli.mjs tm-check "<pfad>"` – alle Fehler (✘: IDs,
+   Referenzen, STRIDE, L/K, Controls) beheben, Warnungen bewerten. Dann `node dashboard/cli.mjs tm-export "<pfad>"` erzeugt
+   `TM-<system>.cdx.json` mit geprüften Referenzen. Die JSON-Datei **nicht** selbst schreiben. Liegt
+   `methodik/precogly-referenz.cdx.json` vor, Abweichungen der Struktur unter „Offene Punkte“ melden.
 3. Zusammenfassung im Chat: Top-5-Threats, Risiko-Kandidaten, Detection-Lücken.
+Detection-Lücken: `node dashboard/cli.mjs mitre-coverage` (deterministisch) statt eigener Abschätzung.
 Risiken **nicht** automatisch anlegen – nur vorschlagen (`/risk-new …`).

@@ -24,7 +24,7 @@ Antworte auf **Deutsch**, knapp, technisch präzise. Keine Marketing-Sprache.
 | `62-Assessments/` | je Risk Assessment ein Ordner `RA-YYYY-NNN-name/` (siehe `methodik/risk-assessment.md`) | `assessment` |
 | `65-ThreatModels/` | `TM-<system>.md` (+ `TM-<system>.cdx.json`) | `threatmodel` |
 | `70-KQL/` | eine Query pro Notiz | `kql` |
-| `80-Cloud/` | Ergebnisse von az/aws-Checks, datiert | `cloud-check` |
+| `80-Cloud/` | Ergebnisse von az/aws-Checks, datiert; `80-Cloud/checks/` wird vom Code geschrieben (nicht von Hand ändern) | `cloud-check` |
 | `90-Kontext/` | Standards, Systemlandschaft, `repos.md`, `kql-schema.md`, Confluence-Spiegel | `context` |
 | `_Templates/` | Vorlagen – **immer** als Basis für neue Notizen verwenden | – |
 

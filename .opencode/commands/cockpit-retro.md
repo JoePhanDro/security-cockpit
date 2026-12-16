@@ -5,15 +5,15 @@ agent: vault-keeper
 Cockpit-Retro (Zeitraum: $ARGUMENTS; Standard: letzte 14 Tage).
 
 Signale sammeln (nur lesen):
-1. Job-Logs `vault/Cockpit/_Logs/jobs/*.md`: Häufigkeit je Command, Fehlschläge/Timeouts, Abschnitte
-   „Rückgängig gemacht“ (= Ergebnis war unbrauchbar), „Offene Entscheidungen“, wiederkehrende Freitext-Argumente.
-2. Nacharbeit: `git -C vault log --since=<zeitraum> --name-only --format='%h %ad %s' --date=short -- Cockpit` – Dateien,
-   die kurz nach einem Cockpit-Job vom Menschen erneut geändert wurden (Commit-Text ohne „cockpit:“), deuten auf
-   Korrekturen hin. Bei Bedarf `git -C vault diff <a> <b> -- <datei>` ansehen, um das Muster zu verstehen.
+1. **Kennzahlen deterministisch**: `node dashboard/cli.mjs retro-stats --days <n>` (Markdown) bzw. `--json`.
+   Liefert Läufe, Erfolgs-, Rückgängig- und Nacharbeitsquote je Command, Lint-Fehler, offene Entscheidungen,
+   wiederkehrende Argumente und Nacharbeit-Dateien. Diese Zahlen **unverändert übernehmen**, nicht selbst zählen.
+2. Für mit ⚠ markierte Commands die Ursache verstehen: betroffene Job-Logs in `vault/Cockpit/_Logs/jobs/` lesen und
+   bei Nacharbeit-Dateien `git -C vault log -p -2 -- <datei>` ansehen (was hat der Mensch korrigiert?).
 3. Inbox-Einträge und Quick Captures: wiederkehrende Themen ohne passenden Command.
 
 Ergebnis `vault/Cockpit/_Cockpit/retro/<YYYY>-KW<NN>.md` mit:
-- Kennzahlen (Jobs, Erfolgsquote, Rückgängig-Quote je Command)
+- Kennzahlen: Ausgabe von `retro-stats` unverändert einfügen
 - **Vorschläge** (nummeriert, je mit Begründung aus den Signalen):
   - neue/angepasste Commands → vollständiger Dateiinhalt im Codeblock mit Zielpfad `.opencode/commands/<name>.md`
   - Ergänzungen für `AGENTS.md` (Regeln aus wiederholten Korrekturen) → exakter Textvorschlag

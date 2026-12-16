@@ -14,7 +14,11 @@ import { nowImportant, reportingClocks } from "./lib/insights.mjs";
 import { Posture } from "./lib/posture.mjs";
 import { Widgets } from "./lib/widgets.mjs";
 import { lintVault } from "./lib/schema.mjs";
+import { buildIndex, inspect as msInspect, loadIndex, findRequirements, checkReferences, coverage as msCoverage, indexIds } from "./lib/mindeststandard.mjs";
 import { incidentIocs, writeIocs } from "./lib/incidents.mjs";
+import { parseThreatModel, checkThreatModel, toTmBom, mitreCoverage } from "./lib/threatmodel.mjs";
+import { CloudChecks } from "./lib/cloudchecks.mjs";
+import { retroStats } from "./lib/retro.mjs";
 import { loadPolicy, parseRules, lintRules, toMarkdown as fwMarkdown, writeIntoNote as fwWrite } from "./lib/firewall.mjs";
 
 const config = loadConfig();
@@ -26,6 +30,7 @@ const ra = new Assessments(config);
 const register = new RiskRegister(config);
 const posture = new Posture(config);
 const widgets = new Widgets(config);
+const cloudChecks = new CloudChecks(config);
 const widgetCtx = async () => ({ notes: vault.scan(), register: await register.get(), posture: await posture.summary().catch(() => null) });
 
 async function buildOverview(refresh = false) {
@@ -38,7 +43,8 @@ async function buildOverview(refresh = false) {
   ov.incidents = ov.incidents.map((i) => ({ ...i, clocks: reportingClocks(i) }));
   ov.register = reg;
   ov.posture = await posture.summary().catch((e) => ({ enabled: true, error: e.message }));
-  const lint = lintVault(vault.scan());
+  ov.cloudChecks = cloudChecks.list();
+  const lint = lintVault(vault.scan(), { msIds: indexIds() });
   ov.lint = { errors: lint.errors, warnings: lint.warnings };
   ov.now = nowImportant({ overview: ov, register: reg, posture: ov.posture });
   return ov;
@@ -105,6 +111,35 @@ route("POST", /^\/api\/widgets\/propose$/, async (req) => {
 });
 route("GET", /^\/api\/incidents\/iocs$/, (req, url) => incidentIocs(vault, url.searchParams.get("path") || "", { includePrivate: !!url.searchParams.get("private") }));
 route("POST", /^\/api\/incidents\/iocs$/, async (req) => { const { path: rel, values } = await readBody(req); return writeIocs(vault, String(rel || ""), values); });
+// --- Threat Models (deterministisch)
+const tmPath = (rel) => { if (!/^65-ThreatModels\/[^/]+\.md$/.test(String(rel || ""))) throw Object.assign(new Error("Nur Notizen aus 65-ThreatModels/"), { status: 400 }); return String(rel); };
+route("GET", /^\/api\/tm\/check$/, (req, url) => { const rel = tmPath(url.searchParams.get("path")); const m = parseThreatModel(vault.read(rel)); return { path: rel, system: m.system, ...checkThreatModel(m) }; });
+route("POST", /^\/api\/tm\/export$/, async (req) => {
+  const { path: p, force } = await readBody(req);
+  const rel = tmPath(p);
+  const m = parseThreatModel(vault.read(rel));
+  const c = checkThreatModel(m);
+  if (c.errors && force !== true) throw Object.assign(new Error(`${c.errors} Fehler im Threat Model – erst beheben`), { status: 400 });
+  const { bom, problems } = toTmBom(m);
+  if (problems.length) throw Object.assign(new Error(`TM-BOM ungültig: ${problems.slice(0, 5).join("; ")}`), { status: 400 });
+  const out = rel.replace(/\.md$/, ".cdx.json");
+  fs.writeFileSync(vault.resolve(out), JSON.stringify(bom, null, 2));
+  return { written: out, threats: bom.threats.length, controls: bom.controls.length };
+});
+route("GET", /^\/api\/mitre-coverage$/, () => {
+  const notes = vault.scan();
+  const models = notes.filter((n) => n.type === "threatmodel").map((n) => ({ path: n.path, ...parseThreatModel(vault.read(n.path)) }));
+  return mitreCoverage(models, notes.filter((n) => n.type === "kql"));
+});
+
+// --- Retro-Kennzahlen
+route("GET", /^\/api\/retro-stats$/, (req, url) => retroStats(config, { days: Math.min(365, Math.max(1, Number(url.searchParams.get("days")) || 14)) }));
+
+// --- Cloud-Checks (feste Resource-Graph-Bibliothek)
+route("GET", /^\/api\/cloud-checks$/, () => cloudChecks.list());
+route("GET", /^\/api\/cloud-checks\/([a-z0-9-]+)$/, (req, url, m) => cloudChecks.result(m[1]));
+route("POST", /^\/api\/cloud-checks\/run$/, async (req) => { const { id } = await readBody(req); if (!/^(all|[a-z0-9-]+)$/.test(String(id || ""))) throw Object.assign(new Error("Ungültige Check-ID"), { status: 400 }); const r = await cloudChecks.run(String(id)); vault.cache = null; return r; });
+
 // --- Firewall-Prüfer (deterministisch)
 const changePath = (rel) => { if (!/^50-Changes\/[^/]+\.md$/.test(String(rel || ""))) throw Object.assign(new Error("Nur Notizen aus 50-Changes/"), { status: 400 }); return String(rel); };
 route("GET", /^\/api\/changes$/, () => vault.scan().filter((n) => n.type === "change").map((n) => {
@@ -127,7 +162,18 @@ route("POST", /^\/api\/changes\/fw-lint$/, async (req) => {
   const rules = parseRules(String(text || ""));
   return { parsed: rules, ...lintRules(rules, loadPolicy()) };
 });
-route("GET", /^\/api\/lint$/, () => lintVault(vault.scan(true)));
+route("GET", /^\/api\/lint$/, () => lintVault(vault.scan(true), { msIds: indexIds() }));
+// --- Mindeststandard
+route("GET", /^\/api\/ms$/, (req, url) => {
+  const idx = loadIndex();
+  const q = url.searchParams.get("q");
+  if (q) return { results: findRequirements(idx, q) };
+  if (!idx) return { index: null };
+  const notes = vault.scan();
+  return { index: { builtAt: idx.builtAt, count: idx.count, byLevel: idx.byLevel, sources: idx.sources }, references: checkReferences(idx, config.cockpitDir, notes), coverage: msCoverage(idx, config.cockpitDir, notes) };
+});
+route("POST", /^\/api\/ms\/build$/, () => { const i = buildIndex(); return { count: i.count, byLevel: i.byLevel, sources: i.sources }; });
+route("GET", /^\/api\/ms\/inspect$/, () => msInspect());
 route("GET", /^\/api\/register$/, (req, url) => register.get(!!url.searchParams.get("refresh")));
 route("POST", /^\/api\/task\/toggle$/, async (req) => {
   const { path: rel, line, text, done } = await readBody(req);

@@ -1,0 +1,10 @@
+// id: sql-public-network
+// title: Azure SQL Server mit öffentlichem Netzwerkzugriff
+// severity: mittel
+// scope: azure
+// description: publicNetworkAccess=Enabled – Erreichbarkeit hängt nur an Firewall-Regeln.
+// remediation: Private Endpoint nutzen und publicNetworkAccess deaktivieren; Firewall-Regeln prüfen.
+resources
+| where type =~ 'microsoft.sql/servers'
+| where tostring(properties.publicNetworkAccess) =~ 'Enabled'
+| project subscriptionId, resourceGroup, name, location

@@ -98,6 +98,7 @@ function runAction(a) {
   else if (a.type === "job") runCommand(a.command, a.args || "");
   else if (a.type === "register") openRegisterRisk(a.id);
   else if (a.type === "lint") openLint();
+  else if (a.type === "cloudcheck") openCloudCheck(a.id);
 }
 
 function renderNow(items) {
@@ -304,9 +305,10 @@ function render() {
   renderAssessments(o.assessments || []);
   if (typeof renderPhaseB === "function") renderPhaseB(o);
   loadChanges();
+  renderCloudChecks(o.cloudChecks || []);
   if (typeof renderPosture === "function") renderPosture(o.posture);
   if (typeof renderWidgets === "function") renderWidgets();
-  renderSimple("#threatModels", o.threatModels, (t) => noteItem(t.path, t.system || t.title, [h("span", { class: "s" }, `${t.status || ""} v${t.version ?? "?"}`)]), "Noch keine Threat Models");
+  renderSimple("#threatModels", o.threatModels, (t) => h("div", { class: "item", onclick: () => openTm(t.path) }, h("span", { class: "t" }, t.system || t.title), h("span", { class: "s" }, `${t.status || ""} v${t.version ?? "?"}`)), "Noch keine Threat Models");
   renderSimple("#inbox", o.inbox, (n) => noteItem(n.path, n.excerpt || n.title, [h("span", { class: "s" }, new Date(n.mtime).toLocaleDateString("de-DE"))]), "Inbox leer");
   renderSimple("#recent", o.recent, (n) => noteItem(n.path, n.title, [h("span", { class: "s" }, n.type || "")]), "–");
 }
@@ -644,6 +646,126 @@ function openFwPaste() {
   run.onclick = async () => { try { out.replaceChildren(...fwResult(await post("/api/changes/fw-lint", { text: ta.value }))); } catch (e) { out.replaceChildren(notice(e.message, "err")); } };
   openDrawer("Firewall-Regeln prüfen (ohne Notiz)", [notice("Nichts wird gespeichert – reine Prüfung."), ta, h("div", { class: "bar" }, run), out]);
   ta.focus();
+}
+
+
+// ---------- Threat Models & MITRE (deterministisch) ----------
+async function openTm(rel) {
+  let r;
+  try { r = await api(`/api/tm/check?path=${encodeURIComponent(rel)}`); } catch (e) { return openDrawer(rel, notice(e.message, "err")); }
+  const msg = h("div");
+  const s = r.stats;
+  openDrawer(`Threat Model – ${r.system || rel}`, [
+    notice(`${s.elements} Elemente · ${s.flows} Datenflüsse (${s.boundaryFlows} über Trust Boundaries) · ${s.threats} Threats · ${s.controls} Controls`, r.errors ? "err" : "ok"),
+    r.issues.length ? h("ul", { class: "files" }, r.issues.map((i) => h("li", { class: `issue-${i.level}` }, `${i.level === "error" ? "✘" : "⚠"} ${i.where}: ${i.msg}`))) : notice("Keine Befunde in Struktur, Referenzen und Bewertung", "ok"),
+    r.riskCandidates.length ? h("div", {}, h("div", { class: "kv" }, `Risiko-Kandidaten (L×K ≥ 10 ohne Control): ${r.riskCandidates.length}`),
+      h("div", { class: "list" }, r.riskCandidates.map((c) => h("div", { class: "item" }, h("span", { class: "t" }, `${c.id}: ${c.scenario}`), h("span", { class: `pill lvl-${c.level}` }, c.score),
+        h("button", { class: "mini ghost", onclick: () => runCommand("risk-new", `Aus Threat Model ${r.system}, ${c.id}: ${c.scenario}`) }, "/risk-new"))))) : null,
+    h("div", { class: "bar" },
+      h("button", { disabled: r.errors ? true : null, title: r.errors ? "erst Fehler beheben" : "", onclick: async () => {
+        try { const x = await post("/api/tm/export", { path: rel }); msg.replaceChildren(notice(`Export geschrieben: ${x.written} (${x.threats} Threats, ${x.controls} Controls) – Import in Precogly`, "ok")); }
+        catch (e) { msg.replaceChildren(notice(e.message, "err")); }
+      } }, "CycloneDX für Precogly exportieren"),
+      h("button", { class: "ghost", onclick: () => openMitre() }, "MITRE-Abdeckung"), msg),
+  ], { obsidian: obsidianUrl(rel) });
+}
+
+async function openMitre() {
+  let r;
+  try { r = await api("/api/mitre-coverage"); } catch (e) { return openDrawer("MITRE-Abdeckung", notice(e.message, "err")); }
+  const cls = { lücke: "crit", teilweise: "warn", entwurf: "warn", abgedeckt: "ok" };
+  openDrawer("MITRE-Abdeckung (Threat Models × KQL-Library)", [
+    notice(`${r.techniques} Techniken · ${r.covered} abgedeckt (getestet/produktiv) · ${r.draft} nur Entwurf · ${r.partial} teilweise (nur Haupttechnik) · ${r.gaps} Lücken`, r.gaps ? "err" : "ok"),
+    r.rows.length ? h("div", { class: "table-wrap tall" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["Technik", "Abdeckung", "Threats", "Queries", ""].map((t) => h("th", {}, t)))),
+      h("tbody", {}, r.rows.map((x) => h("tr", {},
+        h("td", { class: "mono" }, x.technique),
+        h("td", {}, h("span", { class: `chip ${cls[x.coverage]}` }, x.coverage)),
+        h("td", {}, x.threats.map((t) => `${t.system}/${t.threat}${t.score ? ` (${t.score})` : ""}`).join(", ")),
+        h("td", {}, [...x.queries, ...x.parentQueries].map((q) => h("div", {}, h("a", { href: "#", onclick: (e) => { e.preventDefault(); openNote(q.path); } }, q.title), h("span", { class: "hint" }, ` ${q.status}`)))),
+        h("td", {}, x.coverage !== "abgedeckt" ? h("button", { class: "mini ghost", onclick: () => runCommand("kql-new", `Detection für MITRE ${x.technique} (Threats: ${x.threats.map((t) => `${t.system}/${t.threat}`).join(", ")})`) }, "/kql-new") : null)))))) : notice("Noch keine MITRE-Techniken in Threat Models (Spalte MITRE in der Threats-Tabelle)."),
+  ]);
+}
+
+
+// ---------- Mindeststandard ----------
+async function openMs() {
+  let r;
+  try { r = await api("/api/ms"); } catch (e) { return openDrawer("Mindeststandard", notice(e.message, "err")); }
+  const msg = h("div");
+  const build = h("button", { class: r.index ? "ghost" : "" }, r.index ? "Index neu bauen" : "Index bauen");
+  build.onclick = async () => { build.disabled = true; try { const x = await post("/api/ms/build"); msg.replaceChildren(notice(`${x.count} Anforderungen indiziert`, "ok")); setTimeout(openMs, 600); } catch (e) { msg.replaceChildren(notice(e.message, "err")); } build.disabled = false; };
+  const insp = h("button", { class: "ghost" }, "Muster prüfen");
+  insp.onclick = async () => { try { const x = await api("/api/ms/inspect"); msg.replaceChildren(pre(JSON.stringify(x, null, 2))); } catch (e) { msg.replaceChildren(notice(e.message, "err")); } };
+  if (!r.index) return openDrawer("Mindeststandard", [notice("Noch kein Index. Mindeststandard nach methodik/quellen/ legen → „Quellen extrahieren“ → „Index bauen“. Muster in methodik/mindeststandard.json."), h("div", { class: "bar" }, build, insp), msg]);
+  const q = h("input", { type: "search", placeholder: "Suchen: ID oder Stichworte …" });
+  const results = h("div", { class: "list" });
+  q.oninput = async () => { if (q.value.trim().length < 2) return results.replaceChildren(); const x = await api(`/api/ms?q=${encodeURIComponent(q.value)}`); results.replaceChildren(...x.results.map((y) => h("div", { class: "item", title: y.text }, h("span", { class: "mono" }, y.id), h("span", { class: "t" }, y.title), h("span", { class: "s" }, `${y.level || "–"} · S. ${y.page ?? "?"}`)))); };
+  const cv = r.coverage;
+  const stCls = { erfüllt: "ok", ausnahme: "warn", geplant: "", offen: "crit", "n/a": "" };
+  openDrawer("Mindeststandard", [
+    notice(`${r.index.count} Anforderungen · ${Object.entries(r.index.byLevel).map(([k, v]) => `${v} ${k}`).join(" · ")} · Stand ${new Date(r.index.builtAt).toLocaleString("de-DE")}`, "ok"),
+    h("div", { class: "bar" }, build, insp), msg, q, results,
+    h("div", { class: "kv" }, `Referenzen im Vault: ${r.references.total} geprüft, ${r.references.unknown.length} unbekannt`),
+    r.references.unknown.length ? h("ul", { class: "files" }, r.references.unknown.map((u) => h("li", { class: "issue-error" }, `✘ ${u.where}: „${u.ref}“ (${u.kind})`))) : null,
+    h("div", { class: "kv" }, `Abdeckung je Projekt (${cv.projects.length} Anforderungslisten)`),
+    cv.rows.length ? h("div", { class: "table-wrap tall" }, h("table", {},
+      h("thead", {}, h("tr", {}, h("th", {}, "Ref"), h("th", {}, "Anforderung"), cv.projects.map((p) => h("th", {}, p.name)))),
+      h("tbody", {}, cv.rows.map((x) => h("tr", {}, h("td", { class: "mono" }, x.id, x.known ? null : h("span", { class: "issue-warn", title: "nicht im Index" }, " ⚠")), h("td", {}, x.title || ""),
+        cv.projects.map((p) => h("td", {}, x.cells[p.name] ? h("span", { class: `chip ${stCls[x.cells[p.name]] || ""}` }, x.cells[p.name]) : "")))))))
+      : notice("Noch keine Anforderungslisten (/requirements <projekt>)."),
+  ]);
+}
+
+
+// ---------- Cloud-Checks ----------
+function renderCloudChecks(list) {
+  const sevCls = { kritisch: "kritisch", hoch: "hoch", mittel: "mittel", niedrig: "niedrig", info: "niedrig" };
+  renderSimple("#cloudChecks", [...list].sort((a, b) => ["kritisch", "hoch", "mittel", "niedrig", "info"].indexOf(a.severity) - ["kritisch", "hoch", "mittel", "niedrig", "info"].indexOf(b.severity)), (c) =>
+    h("div", { class: "item", onclick: () => openCloudCheck(c.id), title: c.description },
+      h("span", { class: `pill lvl-${sevCls[c.severity]}` }, c.severity),
+      h("span", { class: "t" }, c.title),
+      c.errors.length ? h("span", { class: "chip crit" }, "ungültig") : c.last ? (c.last.error ? h("span", { class: "chip crit", title: c.last.error }, "Fehler") : h("span", { class: `chip ${c.last.count ? (["kritisch", "hoch"].includes(c.severity) ? "crit" : "warn") : "ok"}` }, `${c.last.count}`)) : h("span", { class: "chip" }, "–"),
+      h("button", { class: "mini ghost act", onclick: (e) => { e.stopPropagation(); runCloudCheck(c.id, e.target); } }, "▶")), "Keine Checks in cloud-checks/");
+}
+
+async function runCloudCheck(id, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = "…"; }
+  try { await post("/api/cloud-checks/run", { id }); } catch (e) { openDrawer("Cloud-Check", notice(e.message, "err")); }
+  if (btn) { btn.disabled = false; btn.textContent = id === "all" ? "alle ausführen" : "▶"; }
+  await loadOverview(true);
+  if (id !== "all") openCloudCheck(id);
+}
+
+async function openCloudCheck(id) {
+  let c;
+  try { c = await api(`/api/cloud-checks/${id}`); } catch (e) { return openDrawer(id, notice(e.message, "err")); }
+  const rows = c.last?.rows || [];
+  const cols = Object.keys(rows[0] || {});
+  const cell = (k, v) => (k === "subscriptionId" ? scopeLabel(`azure:${v}`) : k === "account" ? scopeLabel(`aws:${v}`) : v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+  openDrawer(`Cloud-Check: ${c.title}`, [
+    notice(`${c.description} Empfehlung: ${c.remediation}`),
+    c.errors.length ? notice(`Check ungültig: ${c.errors.join("; ")}`, "err") : null,
+    h("div", { class: "bar" }, h("button", { onclick: () => runCloudCheck(id) }, "Jetzt ausführen"), h("span", { class: "kv" }, c.last ? `Letzter Lauf ${new Date(c.last.at).toLocaleString("de-DE")} · ${c.last.error ? "Fehler" : `${c.last.count} Treffer${c.last.truncated ? " (gekürzt)" : ""}`}` : "noch nicht ausgeführt")),
+    c.last?.error ? notice(c.last.error, "err") : null,
+    rows.length ? h("div", { class: "table-wrap tall" }, h("table", {}, h("thead", {}, h("tr", {}, cols.map((k) => h("th", {}, k)))), h("tbody", {}, rows.slice(0, 300).map((r) => h("tr", {}, cols.map((k) => h("td", { class: "mono" }, cell(k, r[k])))))))) : c.last && !c.last.error ? notice("Keine Treffer", "ok") : null,
+    h("details", {}, h("summary", { class: "kv" }, `Query (cloud-checks/${c.file})`), pre(c.query)),
+  ], { obsidian: c.last && !c.last.error ? obsidianUrl(`80-Cloud/checks/${id}.md`) : null });
+}
+
+
+// ---------- Retro-Kennzahlen ----------
+async function openRetro() {
+  let s;
+  try { s = await api("/api/retro-stats?days=14"); } catch (e) { return openDrawer("Kennzahlen", notice(e.message, "err")); }
+  openDrawer("Cockpit-Kennzahlen (14 Tage)", [
+    h("div", { class: "kpis drawer-kpis" }, [["Jobs", s.total], ["Erfolg", `${s.successPct} %`], ["Rückgängig", `${s.revertPct} %`], ["Nacharbeit", s.rework ?? "–"]].map(([k, v]) => h("div", { class: "kpi" }, h("div", { class: "v" }, String(v)), h("div", { class: "l" }, k)))),
+    s.commands.length ? h("div", { class: "table-wrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["Command", "Läufe", "Erfolg", "Rückg.", "Nacharb.", "Lint", "Median s"].map((x) => h("th", {}, x)))),
+      h("tbody", {}, s.commands.map((c) => h("tr", { class: c.flag ? "warnrow" : "" }, h("td", {}, `/${c.command}${c.flag ? " ⚠" : ""}`), h("td", {}, String(c.runs)), h("td", {}, `${c.successPct} %`), h("td", {}, String(c.reverted)), h("td", {}, String(c.rework)), h("td", {}, String(c.lintErrors)), h("td", {}, String(c.medianSec ?? "–"))))))) : notice("Noch keine Jobs im Zeitraum"),
+    s.repeatedArgs.length ? h("div", {}, h("h4", {}, "Wiederkehrende Argumente"), h("ul", {}, s.repeatedArgs.map((r) => h("li", {}, `/${r.command} „${r.args}“ × ${r.n}`)))) : null,
+    h("div", { class: "bar" }, h("button", { onclick: () => runCommand("cockpit-retro", "") }, "/cockpit-retro starten")),
+  ]);
 }
 
 // ---------- Commands & Jobs ----------
@@ -991,6 +1113,10 @@ function bind() {
   $("#raCreate").onclick = raCreate;
   $("#askBtn").onclick = () => openAsk();
   $("#fwPaste").onclick = openFwPaste;
+  $("#mitreBtn").onclick = openMitre;
+  $("#msBtn").onclick = openMs;
+  $("#retroBtn").onclick = openRetro;
+  $("#ccRunAll").onclick = (e) => runCloudCheck("all", e.target);
   $("#widgetPropose").onclick = proposeWidget;
   $("#widgetText").addEventListener("keydown", (e) => { if (e.key === "Enter") proposeWidget(); });
   $("#postureRefresh").onclick = async (e) => {

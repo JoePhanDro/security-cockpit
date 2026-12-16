@@ -1,0 +1,11 @@
+// id: aks-public-api
+// title: AKS-Cluster mit öffentlichem API-Server ohne IP-Einschränkung
+// severity: hoch
+// scope: azure
+// description: Kein Private Cluster und keine authorizedIPRanges gesetzt.
+// remediation: Private Cluster oder authorizedIPRanges konfigurieren.
+resources
+| where type =~ 'microsoft.containerservice/managedclusters'
+| extend private = tobool(properties.apiServerAccessProfile.enablePrivateCluster), ranges = properties.apiServerAccessProfile.authorizedIPRanges
+| where private != true and (isnull(ranges) or array_length(ranges) == 0)
+| project subscriptionId, resourceGroup, name, location

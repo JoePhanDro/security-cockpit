@@ -1,0 +1,10 @@
+// id: keyvault-public-network
+// title: Key Vaults aus allen Netzen erreichbar
+// severity: mittel
+// scope: azure
+// description: Öffentlicher Netzwerkzugriff aktiv und Firewall-Standardaktion „Allow“.
+// remediation: Private Endpoint oder Netzwerkregeln (defaultAction=Deny).
+resources
+| where type =~ 'microsoft.keyvault/vaults'
+| where tostring(properties.publicNetworkAccess) !~ 'Disabled' and tostring(properties.networkAcls.defaultAction) !~ 'Deny'
+| project subscriptionId, resourceGroup, name, location

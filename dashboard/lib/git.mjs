@@ -56,6 +56,13 @@ export class VaultGit {
   }
 
   /** Macht einen Job-Commit rückgängig (neuer Revert-Commit, nichts wird gelöscht). */
+  /** Nachträglich ergänzte Job-Logs in den letzten Cockpit-Commit aufnehmen (hält den Arbeitsbaum sauber für Rückgängig). */
+  async amendLogs() {
+    await this.run(["add", "--", `${this.scope}/_Logs`], { allowFail: true });
+    const r = await this.run(["commit", "--amend", "--no-edit", "--no-verify", "-q"], { allowFail: true });
+    return r.ok ? this.head() : null;
+  }
+
   async revert(sha, message) {
     const r = await this.run(["revert", "--no-edit", "--no-commit", sha], { allowFail: true });
     if (!r.ok) {

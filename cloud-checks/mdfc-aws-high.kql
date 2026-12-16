@@ -1,0 +1,12 @@
+// id: mdfc-aws-high
+// title: AWS – offene High/Critical-Empfehlungen (Defender for Cloud)
+// severity: hoch
+// scope: aws
+// description: Unhealthy-Empfehlungen aus den AWS-Connectoren, je Empfehlung und Account.
+// remediation: Je Empfehlung den Remediation-Hinweis in Defender for Cloud umsetzen.
+securityresources
+| where type == 'microsoft.security/assessments'
+| where tostring(properties.resourceDetails.Source) =~ 'Aws' and tostring(properties.status.code) == 'Unhealthy'
+| where tostring(properties.metadata.severity) in ('High', 'Critical')
+| summarize resources = count() by recommendation = tostring(properties.displayName), account = extract(@'(\d{12})', 1, tostring(properties.resourceDetails))
+| order by resources desc

@@ -129,6 +129,7 @@ export function lintNote(n, ctx = {}) {
     if (Number.isInteger(l) && Number.isInteger(c) && n.fm.score != null && n.fm.score !== "" && Number(n.fm.score) !== l * c) add("warn", `score ${n.fm.score} ≠ ${l}×${c}`);
     if (n.fm.status === "accepted" && !n.fm.accepted_by) add("error", "status accepted ohne accepted_by");
   }
+  if (type === "exception" && ctx.msIds && n.fm.requirement && !ctx.msIds.has(String(n.fm.requirement).trim().toUpperCase().replace(/[_ ]/g, "-"))) add("warn", `requirement „${n.fm.requirement}“ nicht im Mindeststandard-Index`);
   if (type === "exception" && n.fm.valid_until) {
     const v = toDateStr(n.fm.valid_until), created = toDateStr(n.fm.created || n.fm.approved_on);
     if (v && created && (Date.parse(v) - Date.parse(created)) / 864e5 > 370) add("warn", "Gültigkeit über 12 Monate");
@@ -137,11 +138,11 @@ export function lintNote(n, ctx = {}) {
   return issues;
 }
 
-export function lintVault(notes, { only = null } = {}) {
+export function lintVault(notes, { only = null, msIds = null } = {}) {
   const systemNames = new Set(notes.filter((n) => n.fm.type === "system").map((n) => n.name.toLowerCase()));
   const idIndex = new Map();
   for (const n of notes) if (n.fm.id) { const k = String(n.fm.id); idIndex.set(k, [...(idIndex.get(k) || []), n.path]); }
   const targets = only ? notes.filter((n) => only.includes(n.path)) : notes;
-  const issues = targets.flatMap((n) => lintNote(n, { systemNames, idIndex }));
+  const issues = targets.flatMap((n) => lintNote(n, { systemNames, idIndex, msIds }));
   return { checked: targets.length, errors: issues.filter((i) => i.level === "error").length, warnings: issues.filter((i) => i.level === "warn").length, issues };
 }

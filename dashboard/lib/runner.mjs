@@ -9,6 +9,7 @@ import { VaultGit } from "./git.mjs";
 import { ID_RULES, nextId } from "./ids.mjs";
 import { Vault } from "./vault.mjs";
 import { lintVault } from "./schema.mjs";
+import { indexIds } from "./mindeststandard.mjs";
 
 const COMMAND_DIR = path.join(ROOT, ".opencode", "commands");
 const MAX_OUTPUT = 400_000;
@@ -204,8 +205,17 @@ export class Runner {
     try {
       const prefix = `${this.config.cockpitFolder}/`;
       const changed = (job.files || []).filter((f) => !f.status.startsWith("D") && f.path.endsWith(".md")).map((f) => f.path.split(" → ").pop()).map((p) => (p.startsWith(prefix) ? p.slice(prefix.length) : p));
-      if (changed.length) job.lint = lintVault(new Vault(this.config).scan(true), { only: changed });
+      if (changed.length) job.lint = lintVault(new Vault(this.config).scan(true), { only: changed, msIds: indexIds() });
     } catch (e) { job.lint = { error: e.message }; }
+    // 7) Ergebnis-Kennzahlen ans Job-Log hängen (für retro-stats; wird mit dem nächsten Snapshot committet)
+    if (job.logPath) {
+      const l = job.lint || {};
+      const lines = ["", "## Ergebnis", `- dateien: ${(job.files || []).length}`, `- lint_errors: ${l.error ? "?" : l.errors || 0}`, `- lint_warnings: ${l.error ? "?" : l.warnings || 0}`];
+      try {
+        fs.appendFileSync(path.join(this.config.cockpitDir, job.logPath), lines.join("\n") + "\n");
+        if (job.afterSha && job.afterSha !== job.beforeSha) job.afterSha = (await this.git.amendLogs()) || job.afterSha;
+      } catch { /* ignorieren */ }
+    }
     this.#finish(job);
   }
 
@@ -216,7 +226,7 @@ export class Runner {
     const content = [
       "---", "type: joblog", `command: ${job.command}`, `agent: ${job.agent || ""}`, `status: ${job.status === "running" ? job.result || "running" : job.status}`,
       `exit: ${job.exitCode ?? ""}`, `started: ${new Date(job.startedAt).toISOString()}`, `ended: ${new Date(job.endedAt).toISOString()}`,
-      `reserved_id: ${job.reservedId || ""}`, `before: ${job.beforeSha || ""}`, "---",
+      `reserved_id: ${job.reservedId || ""}`, `before: ${job.beforeSha || ""}`, `args: ${JSON.stringify(String(job.args || "").slice(0, 300))}`, "---",
       `# /${job.command} ${job.args}`, "", "## Prompt", "```text", prompt.slice(0, 20_000), "```", "", "## Ausgabe", "```text", job.output.slice(-100_000), "```", "",
     ].join("\n");
     fs.writeFileSync(path.join(this.config.cockpitDir, rel), content);

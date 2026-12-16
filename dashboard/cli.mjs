@@ -11,6 +11,10 @@
 //   node dashboard/cli.mjs iocs <datei|-> [--json] [--write] [--private]   (IOCs extrahieren/defangen; --write: ins Incident-Frontmatter)
 //   node dashboard/cli.mjs kql-suggest <incident.md>         (passende KQL-Queries mit befüllten Parametern)
 //   node dashboard/cli.mjs fw-lint <change.md|regeln.csv|-> [--json] [--write] [--policy datei]   (Firewall-Regeln prüfen)
+//   node dashboard/cli.mjs tm-check <TM.md> [--json] · tm-export <TM.md> [--out f] [--force] · mitre-coverage [--json]
+//   node dashboard/cli.mjs ms-index [--inspect] · ms-find <text|ID> · ms-check · ms-coverage [--json]   (Mindeststandard)
+//   node dashboard/cli.mjs retro-stats [--days 14] [--json]                (Kennzahlen aus Job-Logs + Git)
+//   node dashboard/cli.mjs cloud-check list | run <id|all> | show <id>   (feste Resource-Graph-Checks, nur lesend)
 //   node dashboard/cli.mjs new <typ> --title "…" [--id ID] [--name kurz] [--set feld=wert …]   (Notiz-Gerüst aus Vorlage)
 import fs from "node:fs";
 import { loadConfig } from "./lib/config.mjs";
@@ -101,10 +105,93 @@ if (cmd === "deadlines") {
   if (argv.includes("--json")) console.log(JSON.stringify(r, null, 2));
   else console.log(toMarkdown(r).replace(/<!--.*?-->\n?/g, ""));
   process.exit(r.verdict === "blockiert" ? 1 : 0);
+} else if (cmd === "tm-check" || cmd === "tm-export") {
+  const { parseThreatModel, checkThreatModel, toTmBom } = await import("./lib/threatmodel.mjs");
+  const src = argv.find((a) => !a.startsWith("--"));
+  if (!src) { console.error("TM-Notiz angeben"); process.exit(2); }
+  const m = parseThreatModel(fs.readFileSync(src, "utf8"));
+  const c = checkThreatModel(m);
+  if (cmd === "tm-check") {
+    if (argv.includes("--json")) console.log(JSON.stringify(c, null, 2));
+    else {
+      for (const i of c.issues) console.log(`${i.level === "error" ? "✘" : "⚠"} ${i.where}: ${i.msg}`);
+      console.log(`\n${c.stats.elements} Elemente · ${c.stats.flows} Flüsse (${c.stats.boundaryFlows} über TB) · ${c.stats.threats} Threats · ${c.stats.controls} Controls · ${c.errors} Fehler · ${c.warnings} Warnungen`);
+      if (c.riskCandidates.length) console.log(`Risiko-Kandidaten (L×K ≥ 10 ohne Control): ${c.riskCandidates.map((r) => `${r.id} (${r.score})`).join(", ")}`);
+    }
+    process.exit(c.errors ? 1 : 0);
+  }
+  if (c.errors && !argv.includes("--force")) { console.error(`Export abgebrochen: ${c.errors} Fehler im Threat Model (tm-check)`); process.exit(1); }
+  const { bom, problems } = toTmBom(m);
+  if (problems.length) { console.error(`TM-BOM ungültig:\n${problems.join("\n")}`); process.exit(1); }
+  const out = opt("--out") || src.replace(/\.md$/, ".cdx.json");
+  fs.writeFileSync(out, JSON.stringify(bom, null, 2));
+  console.log(JSON.stringify({ written: out, threats: bom.threats.length, controls: bom.controls.length }));
+} else if (cmd === "mitre-coverage") {
+  const { parseThreatModel, mitreCoverage } = await import("./lib/threatmodel.mjs");
+  const vault = new Vault(config);
+  const notes = vault.scan(true);
+  const models = notes.filter((n) => n.type === "threatmodel").map((n) => ({ path: n.path, ...parseThreatModel(vault.read(n.path)) }));
+  const r = mitreCoverage(models, notes.filter((n) => n.type === "kql"));
+  if (argv.includes("--json")) console.log(JSON.stringify(r, null, 2));
+  else {
+    console.log(`${r.techniques} Techniken aus Threat Models · ${r.covered} abgedeckt · ${r.draft} nur Entwurf · ${r.partial} teilweise (Haupttechnik) · ${r.gaps} Lücken\n`);
+    console.log("| Technik | Abdeckung | Threats | Queries |\n|---|---|---|---|");
+    for (const x of r.rows) console.log(`| ${x.technique} | ${x.coverage} | ${x.threats.map((t) => `${t.system}/${t.threat}`).join(", ")} | ${[...x.queries, ...x.parentQueries].map((q) => `${q.title} (${q.status})`).join(", ")} |`);
+  }
+} else if (cmd?.startsWith("ms-")) {
+  const ms = await import("./lib/mindeststandard.mjs");
+  const json = argv.includes("--json");
+  if (cmd === "ms-index") {
+    if (argv.includes("--inspect")) console.log(JSON.stringify(ms.inspect(), null, 2));
+    else { const i = ms.buildIndex(); console.log(`${i.count} Anforderungen indiziert aus ${i.sources.join(", ")} · ${Object.entries(i.byLevel).map(([k, v]) => `${v} ${k}`).join(" · ")}`); }
+  } else {
+    const idx = ms.loadIndex();
+    if (!idx) { console.error("Kein Index – erst: node dashboard/cli.mjs ms-index"); process.exit(1); }
+    if (cmd === "ms-find") {
+      const r = ms.findRequirements(idx, argv.filter((a) => !a.startsWith("--")).join(" "));
+      if (json) console.log(JSON.stringify(r, null, 2));
+      else for (const x of r) console.log(`${x.id} [${x.level || "–"}] ${x.title}  (S. ${x.page ?? "?"})\n   ${x.text.slice(0, 200)}`);
+    } else if (cmd === "ms-check") {
+      const r = ms.checkReferences(idx, config.cockpitDir, new Vault(config).scan(true));
+      if (json) console.log(JSON.stringify(r, null, 2));
+      else { for (const u of r.unknown) console.log(`✘ ${u.where}: „${u.ref}“ (${u.kind}) nicht im Index`); console.log(`${r.total} Referenzen geprüft · ${r.unknown.length} unbekannt`); }
+      process.exit(r.unknown.length ? 1 : 0);
+    } else if (cmd === "ms-coverage") {
+      const r = ms.coverage(idx, config.cockpitDir, new Vault(config).scan(true));
+      if (json) console.log(JSON.stringify(r, null, 2));
+      else {
+        console.log(`| Ref | Anforderung | ${r.projects.map((p) => p.name).join(" | ")} |\n|---|---|${r.projects.map(() => "---").join("|")}|`);
+        for (const x of r.rows) console.log(`| ${x.id}${x.known ? "" : " ⚠"} | ${x.title || ""} | ${r.projects.map((p) => x.cells[p.name] || "").join(" | ")} |`);
+      }
+    } else { console.error(`Unbekannt: ${cmd}`); process.exit(2); }
+  }
+} else if (cmd === "retro-stats") {
+  const { retroStats, toMarkdown } = await import("./lib/retro.mjs");
+  const i = argv.indexOf("--days");
+  const days = i >= 0 ? Math.max(1, Number(argv[i + 1]) || 14) : 14;
+  const s = await retroStats(config, { days });
+  console.log(argv.includes("--json") ? JSON.stringify(s, null, 2) : toMarkdown(s));
+} else if (cmd === "cloud-check") {
+  const { CloudChecks } = await import("./lib/cloudchecks.mjs");
+  const cc = new CloudChecks(config);
+  const sub = argv.shift();
+  if (sub === "list" || !sub) {
+    for (const c of cc.list()) console.log(`${c.errors.length ? "✘" : " "} ${c.id.padEnd(28)} ${c.severity.padEnd(8)} ${c.title}${c.last ? `  [zuletzt: ${c.last.error ? "Fehler" : c.last.count + " Treffer"}, ${c.last.at.slice(0, 10)}]` : ""}`);
+  } else if (sub === "run") {
+    const id = argv.find((a) => !a.startsWith("--")) || "all";
+    const r = await cc.run(id);
+    for (const x of r) console.log(`${x.error ? "✘" : "✔"} ${x.id}: ${x.error || `${x.count} Treffer`}`);
+    console.log(`\nErgebnisse: vault/${config.cockpitFolder}/80-Cloud/checks/<id>.md`);
+    process.exit(r.some((x) => x.error) ? 1 : 0);
+  } else if (sub === "show") {
+    const r = cc.result(argv[0]);
+    console.log(argv.includes("--json") ? JSON.stringify(r, null, 2) : `${r.title} (${r.severity})\n${r.description}\nEmpfehlung: ${r.remediation}\n\n${r.query}\n\nLetzter Lauf: ${r.last ? `${r.last.at} · ${r.last.error || r.last.count + " Treffer"}` : "–"}`);
+  } else { console.error("cloud-check list | run <id|all> | show <id> [--json]"); process.exit(2); }
 } else if (cmd === "lint") {
   const { lintVault } = await import("./lib/schema.mjs");
   const files = argv.filter((a) => !a.startsWith("--")).map((f) => f.replace(/^vault\//, "").replace(new RegExp(`^${config.cockpitFolder}/`), ""));
-  const r = lintVault(new Vault(config).scan(true), { only: files.length ? files : null });
+  const { indexIds } = await import("./lib/mindeststandard.mjs");
+  const r = lintVault(new Vault(config).scan(true), { only: files.length ? files : null, msIds: indexIds() });
   if (argv.includes("--json")) console.log(JSON.stringify(r, null, 2));
   else {
     for (const i of r.issues) console.log(`${i.level === "error" ? "✘" : "⚠"} ${i.path}: ${i.msg}`);

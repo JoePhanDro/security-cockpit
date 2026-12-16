@@ -1,0 +1,10 @@
+// id: public-ips
+// title: Öffentliche IP-Adressen (Inventar)
+// severity: info
+// scope: azure
+// description: Alle zugewiesenen öffentlichen IPs mit Zuordnung – Basis für Angriffsflächen-Reviews.
+// remediation: Nicht benötigte öffentliche IPs entfernen; Veröffentlichungen über WAF/Front Door.
+resources
+| where type =~ 'microsoft.network/publicipaddresses'
+| where isnotempty(properties.ipAddress)
+| project subscriptionId, resourceGroup, name, ip = tostring(properties.ipAddress), attachedTo = tostring(properties.ipConfiguration.id)

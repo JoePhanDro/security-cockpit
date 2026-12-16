@@ -1,0 +1,11 @@
+// id: storage-insecure-transport
+// title: Storage Accounts ohne HTTPS-Pflicht oder mit TLS < 1.2
+// severity: hoch
+// scope: azure
+// description: supportsHttpsTrafficOnly=false oder minimumTlsVersion TLS1_0/TLS1_1.
+// remediation: HTTPS erzwingen und minimumTlsVersion=TLS1_2 setzen.
+resources
+| where type =~ 'microsoft.storage/storageaccounts'
+| extend httpsOnly = tobool(properties.supportsHttpsTrafficOnly), minTls = tostring(properties.minimumTlsVersion)
+| where httpsOnly == false or minTls in~ ('TLS1_0', 'TLS1_1')
+| project subscriptionId, resourceGroup, name, httpsOnly, minTls

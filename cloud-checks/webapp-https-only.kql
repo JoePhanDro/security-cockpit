@@ -1,0 +1,10 @@
+// id: webapp-https-only
+// title: App Services ohne HTTPS-Pflicht
+// severity: hoch
+// scope: azure
+// description: httpsOnly=false – Zugriff über unverschlüsseltes HTTP möglich.
+// remediation: httpsOnly=true setzen.
+resources
+| where type =~ 'microsoft.web/sites'
+| where tobool(properties.httpsOnly) == false
+| project subscriptionId, resourceGroup, name, kind
