@@ -2,6 +2,12 @@
 description: System-Steckbrief anlegen oder aktualisieren und vorhandene Notizen/Register-Risiken verknüpfen
 agent: architect-reviewer
 ---
+**Gerüst per Code (Pflicht):** Existiert die Notiz noch nicht, lege sie an mit
+`node dashboard/cli.mjs new system --title "<Titel>" --name <kurzname>`
+(optional `--set feld=wert`, z. B. `--set 'systems=["[[mes]]"]'`). Die Ausgabe nennt den Pfad – fülle dann nur den Inhalt
+aus, ändere Dateiname, `id` und Frontmatter-Struktur nicht. Zum Schluss `node dashboard/cli.mjs lint <pfad>` ausführen
+und alle Fehler (✘) beheben.
+
 System: **$ARGUMENTS**
 
 1. Prüfe `vault/Cockpit/15-Systeme/` auf einen vorhandenen Steckbrief (auch ähnliche Namen). Existiert er, aktualisiere ihn.

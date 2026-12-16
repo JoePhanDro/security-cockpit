@@ -2,6 +2,12 @@
 description: Threat Model erstellen/aktualisieren (DFD, STRIDE, MITRE) + Precogly-Export (TM-BOM)
 agent: threat-modeler
 ---
+**Gerüst per Code (Pflicht):** Existiert die Notiz noch nicht, lege sie an mit
+`node dashboard/cli.mjs new threatmodel --title "<Titel>"` (Titel = Systemname)
+(optional `--set feld=wert`, z. B. `--set 'systems=["[[mes]]"]'`). Die Ausgabe nennt den Pfad – fülle dann nur den Inhalt
+aus, ändere Dateiname, `id` und Frontmatter-Struktur nicht. Zum Schluss `node dashboard/cli.mjs lint <pfad>` ausführen
+und alle Fehler (✘) beheben.
+
 Erstelle oder aktualisiere das Threat Model für: **$ARGUMENTS**
 
 Quellen: Angaben des Nutzers, Notizen in `vault/Cockpit/20-Projekte/`, `40-Reviews/`, `30-ADRs/`, `90-Kontext/`,

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Fake-opencode für Tests: legt bei reservierter ID eine Notiz an, gibt Umgebung aus.
+P="${@: -1}"
+echo "FAKE agent=$3 config=${OPENCODE_CONFIG:-none}"
+ID=$(grep -o 'reservierte ID: [A-Z]*-[0-9-]*' <<<"$P" | head -1 | awk '{print $3}')
+if [[ -n "$ID" && "$ID" == R-* ]]; then
+  printf -- "---\ntype: risk\nid: %s\ntitle: Test\nstatus: identified\nlikelihood: 9\n---\n# Test\n" "$ID" > "$COCKPIT_TEST_VAULT/Cockpit/60-Risks/$ID-test.md"
+fi
+echo fertig

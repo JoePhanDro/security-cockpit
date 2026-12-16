@@ -7,6 +7,10 @@
 //   node dashboard/cli.mjs posture [--refresh] (Defender-for-Cloud-Posture via az graph query)
 //   node dashboard/cli.mjs report-data [--month YYYY-MM]   (Kennzahlen für den Monatsbericht)
 //   node dashboard/cli.mjs widget-fields | widget-check     (Felder für Widgets / Vorschläge validieren)
+//   node dashboard/cli.mjs lint [datei …] [--json]          (Notizen gegen Schema prüfen; Exit 1 bei Fehlern)
+//   node dashboard/cli.mjs iocs <datei|-> [--json] [--write] [--private]   (IOCs extrahieren/defangen; --write: ins Incident-Frontmatter)
+//   node dashboard/cli.mjs kql-suggest <incident.md>         (passende KQL-Queries mit befüllten Parametern)
+//   node dashboard/cli.mjs new <typ> --title "…" [--id ID] [--name kurz] [--set feld=wert …]   (Notiz-Gerüst aus Vorlage)
 import fs from "node:fs";
 import { loadConfig } from "./lib/config.mjs";
 import { Vault, parseNote } from "./lib/vault.mjs";
@@ -56,6 +60,45 @@ if (cmd === "deadlines") {
   const ps = new Widgets(config).proposals();
   for (const p of ps) console.log(`${p.file}: ${p.errors.length ? "UNGÜLTIG – " + p.errors.join("; ") : "ok"}`);
   if (ps.some((p) => p.errors.length)) process.exit(1);
+} else if (cmd === "new") {
+  const { scaffold, parseSetValue } = await import("./lib/scaffold.mjs");
+  const type = argv.shift();
+  const title = opt("--title"), id = opt("--id"), name = opt("--name");
+  const set = {};
+  let kv;
+  while ((kv = opt("--set"))) { const i = kv.indexOf("="); if (i > 0) set[kv.slice(0, i)] = parseSetValue(kv.slice(i + 1)); }
+  try { console.log(JSON.stringify(scaffold(config.cockpitDir, type, { title, id, name, set }))); }
+  catch (e) { console.error(`Fehler: ${e.message}`); process.exit(e.exists ? 3 : 1); }
+} else if (cmd === "iocs" || cmd === "kql-suggest") {
+  const { extractIocs, toFrontmatter } = await import("./lib/ioc.mjs");
+  const { incidentIocs, writeIocs } = await import("./lib/incidents.mjs");
+  const src = argv.find((a) => !a.startsWith("--"));
+  if (!src) { console.error("Datei oder - angeben"); process.exit(2); }
+  const vault = new Vault(config);
+  const rel = src === "-" ? null : src.replace(/^vault\//, "").replace(new RegExp(`^${config.cockpitFolder}/`), "");
+  if (rel && /^55-Incidents\//.test(rel)) {
+    const r = incidentIocs(vault, rel, { includePrivate: argv.includes("--private") });
+    if (cmd === "iocs" && argv.includes("--write")) {
+      const w = writeIocs(vault, rel, toFrontmatter(r.iocs.filter((i) => !i.inFrontmatter)));
+      console.log(JSON.stringify(w, null, 2));
+    } else if (cmd === "kql-suggest" || argv.includes("--json")) console.log(JSON.stringify(cmd === "kql-suggest" ? r.suggestions : r.iocs, null, 2));
+    else for (const i of r.iocs) console.log(`${i.inFrontmatter ? "✔" : "+"} ${i.type.padEnd(7)} ${i.defanged}${i.note ? `  (${i.note})` : ""}`);
+  } else {
+    const text = src === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(src, "utf8");
+    const list = extractIocs(text, { includePrivate: argv.includes("--private") });
+    if (argv.includes("--json")) console.log(JSON.stringify(list, null, 2));
+    else for (const i of list) console.log(`${i.type.padEnd(7)} ${i.defanged}${i.note ? `  (${i.note})` : ""}`);
+  }
+} else if (cmd === "lint") {
+  const { lintVault } = await import("./lib/schema.mjs");
+  const files = argv.filter((a) => !a.startsWith("--")).map((f) => f.replace(/^vault\//, "").replace(new RegExp(`^${config.cockpitFolder}/`), ""));
+  const r = lintVault(new Vault(config).scan(true), { only: files.length ? files : null });
+  if (argv.includes("--json")) console.log(JSON.stringify(r, null, 2));
+  else {
+    for (const i of r.issues) console.log(`${i.level === "error" ? "✘" : "⚠"} ${i.path}: ${i.msg}`);
+    console.log(`\n${r.checked} Notizen geprüft · ${r.errors} Fehler · ${r.warnings} Warnungen`);
+  }
+  process.exit(r.errors ? 1 : 0);
 } else if (cmd === "register") {
   const { RiskRegister } = await import("./lib/register.mjs");
   const r = await new RiskRegister(config).get(true);

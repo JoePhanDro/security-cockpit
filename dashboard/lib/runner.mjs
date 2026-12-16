@@ -7,6 +7,8 @@ import { parseNote } from "./vault.mjs";
 import { ROOT } from "./config.mjs";
 import { VaultGit } from "./git.mjs";
 import { ID_RULES, nextId } from "./ids.mjs";
+import { Vault } from "./vault.mjs";
+import { lintVault } from "./schema.mjs";
 
 const COMMAND_DIR = path.join(ROOT, ".opencode", "commands");
 const MAX_OUTPUT = 400_000;
@@ -102,7 +104,7 @@ export class Runner {
     if (!job || job.status !== "queued") return this.#pump();
     this.busy = true;
     try { await this.#execute(job); }
-    catch (e) { job.output += `\n[Interner Fehler: ${e.message}]\n`; job.status = "failed"; }
+    catch (e) { job.output += `\n[Interner Fehler: ${e.message}]\n`; job.status = "failed"; delete job.result; }
     finally { job.endedAt ??= Date.now(); this.busy = false; this.#pump(); }
   }
 
@@ -128,16 +130,16 @@ export class Runner {
       let child;
       try {
         child = spawn(runner.cmd, args, { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
-      } catch (e) { append(`[Start fehlgeschlagen: ${e.message}]\n`); job.status = "failed"; return resolve(); }
+      } catch (e) { append(`[Start fehlgeschlagen: ${e.message}]\n`); job.result = "failed"; return resolve(); }
       job.kill = () => child.kill("SIGTERM");
       child.stdout.on("data", append);
       child.stderr.on("data", append);
       const timer = setTimeout(() => { append("\n[Timeout – Job abgebrochen. Wartet opencode evtl. auf eine Freigabe? Siehe README „Nicht-interaktive Jobs“.]\n"); child.kill("SIGTERM"); }, (runner.timeoutMinutes || 20) * 60_000);
-      child.on("error", (e) => { append(`\n[Fehler beim Start: ${e.message}]\n`); job.status = "failed"; });
+      child.on("error", (e) => { append(`\n[Fehler beim Start: ${e.message}]\n`); job.result = "failed"; });
       child.on("close", (code) => {
         clearTimeout(timer);
         job.exitCode = code;
-        if (job.status === "running") job.status = code === 0 ? "done" : "failed";
+        job.result ??= code === 0 ? "done" : "failed"; // Status wird erst nach Nachbearbeitung gesetzt
         resolve();
       });
     });
@@ -151,6 +153,12 @@ export class Runner {
     await this.#spawn(job, cmd, prompt, env);
     job.endedAt = Date.now();
     delete job.kill;
+    this.#finish(job);
+  }
+
+  #finish(job) {
+    if (job.status === "running") job.status = job.result || "failed";
+    delete job.result;
   }
 
   async #execute(job) {
@@ -191,6 +199,14 @@ export class Runner {
         job.files = d.files.filter((f) => !f.path.includes("/_Logs/"));
       } catch (e) { job.gitNote = `Git-Snapshot nachher fehlgeschlagen: ${e.message}`; }
     }
+
+    // 6) Geänderte Notizen deterministisch prüfen (Schema, Pflichtfelder, Links, doppelte IDs)
+    try {
+      const prefix = `${this.config.cockpitFolder}/`;
+      const changed = (job.files || []).filter((f) => !f.status.startsWith("D") && f.path.endsWith(".md")).map((f) => f.path.split(" → ").pop()).map((p) => (p.startsWith(prefix) ? p.slice(prefix.length) : p));
+      if (changed.length) job.lint = lintVault(new Vault(this.config).scan(true), { only: changed });
+    } catch (e) { job.lint = { error: e.message }; }
+    this.#finish(job);
   }
 
   #writeLog(job, prompt) {
@@ -198,7 +214,7 @@ export class Runner {
     fs.mkdirSync(dir, { recursive: true });
     const rel = `_Logs/jobs/${stamp(new Date(job.startedAt))}-${job.command}.md`;
     const content = [
-      "---", "type: joblog", `command: ${job.command}`, `agent: ${job.agent || ""}`, `status: ${job.status}`,
+      "---", "type: joblog", `command: ${job.command}`, `agent: ${job.agent || ""}`, `status: ${job.status === "running" ? job.result || "running" : job.status}`,
       `exit: ${job.exitCode ?? ""}`, `started: ${new Date(job.startedAt).toISOString()}`, `ended: ${new Date(job.endedAt).toISOString()}`,
       `reserved_id: ${job.reservedId || ""}`, `before: ${job.beforeSha || ""}`, "---",
       `# /${job.command} ${job.args}`, "", "## Prompt", "```text", prompt.slice(0, 20_000), "```", "", "## Ausgabe", "```text", job.output.slice(-100_000), "```", "",

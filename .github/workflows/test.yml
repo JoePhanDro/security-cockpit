@@ -1,0 +1,35 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python-Abhängigkeiten
+        run: pip install openpyxl pypdf
+      - name: Node-Abhängigkeiten
+        working-directory: dashboard
+        run: npm install --no-audit --no-fund
+      - name: Python-Skripte kompilieren
+        run: python -m py_compile scripts/*.py
+      - name: Shell-Skripte prüfen
+        run: for f in scripts/*.sh; do bash -n "$f"; done
+      - name: Tests
+        working-directory: dashboard
+        run: npm test

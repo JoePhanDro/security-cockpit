@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 export function loadConfig() {
-  const file = path.join(ROOT, "cockpit.config.json");
+  const file = process.env.COCKPIT_CONFIG || path.join(ROOT, "cockpit.config.json");
   if (!fs.existsSync(file)) {
     throw new Error(`cockpit.config.json fehlt – bitte ./scripts/setup.sh ausführen (${file})`);
   }

@@ -13,6 +13,8 @@ import { RiskRegister } from "./lib/register.mjs";
 import { nowImportant, reportingClocks } from "./lib/insights.mjs";
 import { Posture } from "./lib/posture.mjs";
 import { Widgets } from "./lib/widgets.mjs";
+import { lintVault } from "./lib/schema.mjs";
+import { incidentIocs, writeIocs } from "./lib/incidents.mjs";
 
 const config = loadConfig();
 const vault = new Vault(config);
@@ -35,6 +37,8 @@ async function buildOverview(refresh = false) {
   ov.incidents = ov.incidents.map((i) => ({ ...i, clocks: reportingClocks(i) }));
   ov.register = reg;
   ov.posture = await posture.summary().catch((e) => ({ enabled: true, error: e.message }));
+  const lint = lintVault(vault.scan());
+  ov.lint = { errors: lint.errors, warnings: lint.warnings };
   ov.now = nowImportant({ overview: ov, register: reg, posture: ov.posture });
   return ov;
 }
@@ -45,7 +49,7 @@ const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
 
 // Zugriffstoken: bleibt über Neustarts gleich (Datei mit 0600), neu erzeugen = Datei löschen
-const TOKEN_FILE = path.join(ROOT, ".cockpit-token");
+const TOKEN_FILE = process.env.COCKPIT_TOKEN_FILE || path.join(ROOT, ".cockpit-token");
 if (!fs.existsSync(TOKEN_FILE)) fs.writeFileSync(TOKEN_FILE, randomBytes(24).toString("hex") + "\n", { mode: 0o600 });
 const TOKEN = Buffer.from(fs.readFileSync(TOKEN_FILE, "utf8").trim());
 const tokenOk = (t) => { const b = Buffer.from(String(t || "")); return b.length === TOKEN.length && timingSafeEqual(b, TOKEN); };
@@ -98,6 +102,9 @@ route("POST", /^\/api\/widgets\/propose$/, async (req) => {
   const d = new Date(); const file = `w-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}-${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}${String(d.getSeconds()).padStart(2, "0")}.yaml`;
   return runner.enqueue("widget-propose", `"${file}" ${String(text).slice(0, 1500)}`);
 });
+route("GET", /^\/api\/incidents\/iocs$/, (req, url) => incidentIocs(vault, url.searchParams.get("path") || "", { includePrivate: !!url.searchParams.get("private") }));
+route("POST", /^\/api\/incidents\/iocs$/, async (req) => { const { path: rel, values } = await readBody(req); return writeIocs(vault, String(rel || ""), values); });
+route("GET", /^\/api\/lint$/, () => lintVault(vault.scan(true)));
 route("GET", /^\/api\/register$/, (req, url) => register.get(!!url.searchParams.get("refresh")));
 route("POST", /^\/api\/task\/toggle$/, async (req) => {
   const { path: rel, line, text, done } = await readBody(req);

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Fake-az für Tests
+if [[ "$1" == "graph" ]]; then echo '{"data":[]}'; exit 0; fi
+echo '[{"TableName":"PrimaryResult","DataType":"SigninLogs","MB":1,"LastSeen":"2026-12-15T00:00:00Z","UserPrincipalName":"a@b.de"}]'

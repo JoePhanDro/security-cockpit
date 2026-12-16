@@ -122,6 +122,22 @@ Voraussetzung: `az extension add --name resource-graph`, Leserechte (Reader/Secu
 
 ---
 
+## Deterministische Bausteine und Tests
+
+Grundsatz: **Struktur, IDs, Prüfungen und Datenverarbeitung macht Code. Das LLM liefert nur Inhalte.**
+
+| Baustein | Aufruf | Wirkung |
+|---|---|---|
+| **Notiz-Gerüste** | `node dashboard/cli.mjs new <typ> --title "…" [--id …] [--set feld=wert]` | Vorlage, ID, Dateiname und Frontmatter kommen vom Code. Die Commands nutzen das verpflichtend. |
+| **Schema-Prüfung** | `node dashboard/cli.mjs lint [datei …]` | Prüft Pflichtfelder je `type`, Datumsformate, zulässige Werte, Wertebereiche, Muster (MITRE, Subscription-/Account-IDs), doppelte IDs und ob `[[System]]`-Links existieren. Läuft **automatisch nach jedem Job** (Ergebnis im Job-Fenster) und taucht unter „Jetzt wichtig“ auf. Regeln in `dashboard/lib/schema.mjs`. |
+| **IOC-Verarbeitung** | `node dashboard/cli.mjs iocs <incident> [--write]`, `kql-suggest <incident>` | Extrahiert per Regex IP, URL, Domain, E-Mail/UPN, SHA256/SHA1/MD5, CVE und MITRE, auch aus bereits defangten Texten. Normalisiert und defangt die Werte, blendet interne IPs aus und filtert Dateinamen heraus. **Passende KQL-Queries kommen mit befüllten `let`-Parametern.** Im Dashboard über den Button „IOCs“ am Incident. |
+
+**Tests:** `cd dashboard && npm test`. Es sind 15 Testfälle mit Node-Testrunner, temporärem Vault, Test-Register mit Formeln und Fake-`opencode`/`az`.
+Abgedeckt sind: Vault, Fristen, Tasks, IDs, Schema-Prüfung, Gerüste, IOCs, KQL-Parameter, Widgets, Meldefristen, Register-Lesen, RA-Export (Staging, Append, Sperrdatei, Doppelexport), Extraktion und ein Server-Durchlauf (Token, Host-Schutz, Job mit Git/Diff/Lint/Rückgängig, Nur-Lese-Frage).
+Die GitHub-Action `.github/workflows/test.yml` führt die Tests bei jedem Push aus (Node 20 und 22).
+
+---
+
 ## Jobs: Warteschlange, Diff und Rückgängig
 
 - Jobs laufen **nacheinander** über eine Warteschlange. IDs (`R-…`, `INC-…`, `ADR-…`, `RA-…`) vergibt das Cockpit, nicht das LLM.

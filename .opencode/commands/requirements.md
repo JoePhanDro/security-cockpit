@@ -2,6 +2,12 @@
 description: Security-Anforderungen für ein Projekt/System aus dem Mindeststandard ableiten (Checkliste + Gate-Kriterien)
 agent: architect-reviewer
 ---
+**Gerüst per Code (Pflicht):** Existiert die Notiz noch nicht, lege sie an mit
+`node dashboard/cli.mjs new requirements --title "<Titel>"` (Titel = Projektname)
+(optional `--set feld=wert`, z. B. `--set 'systems=["[[mes]]"]'`). Die Ausgabe nennt den Pfad – fülle dann nur den Inhalt
+aus, ändere Dateiname, `id` und Frontmatter-Struktur nicht. Zum Schluss `node dashboard/cli.mjs lint <pfad>` ausführen
+und alle Fehler (✘) beheben.
+
 Projekt/System: **$ARGUMENTS**
 
 1. Kontext sammeln: Projektnotizen in `20-Projekte/`, System-Steckbrief(e) in `15-Systeme/`, Schutzbedarf, Datenklassen,

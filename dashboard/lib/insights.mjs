@@ -63,6 +63,7 @@ export function nowImportant({ overview, register, posture }) {
   }
 
   if (posture?.delta?.high > 0) add("med", `Defender for Cloud: ${posture.delta.high} neue High-Empfehlung(en) seit dem letzten Snapshot`, { type: "scroll", target: "#postureCard" });
+  if (overview.lint?.errors) add("med", `${overview.lint.errors} Formatfehler in Notizen (Schema-Prüfung)`, { type: "lint" });
   if ((overview.counts?.inbox || 0) > 10) add("med", `Inbox hat ${overview.counts.inbox} Einträge – /triage`, { type: "job", command: "triage" });
 
   const order = { crit: 0, high: 1, med: 2 };

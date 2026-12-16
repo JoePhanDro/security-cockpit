@@ -35,7 +35,10 @@ IDs (`R-…`, `INC-…`, `ADR-…`, `RA-…`) vergibt das Cockpit. Steht im Prom
 
 ## Notiz-Konventionen
 
-- Jede neue Notiz beginnt mit YAML-Frontmatter gemäß passendem Template in `vault/Cockpit/_Templates/`.
+- **Neue Notizen immer per Code anlegen**: `node dashboard/cli.mjs new <typ> --title "…" [--id …] [--set feld=wert]`
+  (Typen: incident, risk, exception, adr, system, kql, threatmodel, review, change, requirements). Danach nur Inhalte füllen.
+- **Nach jedem Schreiben prüfen**: `node dashboard/cli.mjs lint <pfad>` – Fehler (✘) beheben, bevor die Aufgabe als erledigt gilt.
+- Andere Notizen beginnen mit YAML-Frontmatter gemäß passendem Template in `vault/Cockpit/_Templates/`.
 - Datumsformat immer `YYYY-MM-DD`. Fristen in `due:` (Frontmatter) oder als Task: `- [ ] Text 📅 YYYY-MM-DD`.
 - **Systembezug**: Jede Notiz zu einem konkreten System trägt `systems: ["[[system-name]]"]`. Existiert noch kein
   Steckbrief, schlage `/system-new` vor statt einen Freitext-Systemnamen zu erfinden.

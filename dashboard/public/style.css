@@ -177,3 +177,6 @@ details summary { cursor: pointer; }
 .proposal { margin-top: 12px; border: 1px dashed var(--accent); border-radius: var(--radius); padding: 10px; }
 tr.clickable { cursor: pointer; }
 .widgets-wrap > .bar { display: flex; gap: 10px; align-items: center; }
+.drawer-body input.preset { border-color: var(--ok); }
+.drawer-body label.inline { flex-direction: row; align-items: center; gap: 6px; }
+.drawer-body label.inline input { width: auto; }

@@ -3,10 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Lokales Web-Dashboard für das Security Cockpit (Obsidian + opencode)",
+  "description": "Lokales Web-Dashboard f\u00fcr das Security Cockpit (Obsidian + opencode)",
   "main": "server.mjs",
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=18"

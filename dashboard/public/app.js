@@ -97,6 +97,7 @@ function runAction(a) {
   else if (a.type === "scroll") scrollTo(a.target);
   else if (a.type === "job") runCommand(a.command, a.args || "");
   else if (a.type === "register") openRegisterRisk(a.id);
+  else if (a.type === "lint") openLint();
 }
 
 function renderNow(items) {
@@ -164,7 +165,9 @@ function renderIncidents(list) {
     noteItem(i.path, `${i.id || ""} ${i.title}`, [
       h("span", { class: `pill sev-${i.severity}` }, i.severity),
       h("span", { class: "s" }, i.status || ""),
-    ], h("button", { class: "mini ghost act", title: "/incident-enrich", onclick: (e) => { e.stopPropagation(); runCommand("incident-enrich", i.id || i.path); } }, "anreichern")),
+    ], h("span", {},
+      h("button", { class: "mini ghost act", title: "IOCs extrahieren & passende KQL (ohne LLM)", onclick: (e) => { e.stopPropagation(); openIocs(i.path); } }, "IOCs"),
+      h("button", { class: "mini ghost act", title: "/incident-enrich", onclick: (e) => { e.stopPropagation(); runCommand("incident-enrich", i.id || i.path); } }, "anreichern"))),
     (i.clocks || []).length ? h("div", { class: "chips clocks" }, i.clocks.map(clockChip)) : null))
     : [h("div", { class: "hint" }, "Keine offenen Incidents")]));
 }
@@ -547,6 +550,51 @@ async function proposeWidget() {
   } catch (e) { $("#widgetProposals").prepend(notice(e.message, "err")); }
 }
 
+
+async function openLint() {
+  let r;
+  try { r = await api("/api/lint"); } catch (e) { return openDrawer("Schema-Prüfung", notice(e.message, "err")); }
+  const byPath = {};
+  for (const i of r.issues) (byPath[i.path] ||= []).push(i);
+  openDrawer("Schema-Prüfung der Notizen", [
+    notice(`${r.checked} Notizen · ${r.errors} Fehler · ${r.warnings} Warnungen. Regeln: dashboard/lib/schema.mjs`, r.errors ? "err" : "ok"),
+    ...Object.entries(byPath).sort((a, b) => b[1].filter((i) => i.level === "error").length - a[1].filter((i) => i.level === "error").length).map(([p, list]) =>
+      h("div", {}, noteItem(p, p, []), h("ul", { class: "files" }, list.map((i) => h("li", { class: `issue-${i.level}` }, `${i.level === "error" ? "✘" : "⚠"} ${i.msg}`))))),
+  ]);
+}
+
+
+// ---------- IOCs (deterministisch) ----------
+async function openIocs(rel, includePrivate = false) {
+  let r;
+  try { r = await api(`/api/incidents/iocs?path=${encodeURIComponent(rel)}${includePrivate ? "&private=1" : ""}`); }
+  catch (e) { return openDrawer("IOCs", notice(e.message, "err")); }
+  const boxes = [];
+  const rows = r.iocs.map((i) => {
+    const box = h("input", { type: "checkbox", checked: !i.inFrontmatter && i.type !== "mitre", disabled: i.inFrontmatter || i.type === "mitre" || null });
+    if (!i.inFrontmatter && i.type !== "mitre") boxes.push([box, `${i.type === "email" ? "user" : i.type}:${i.value}`]);
+    return h("tr", {}, h("td", {}, box), h("td", {}, i.type), h("td", { class: "mono" }, i.defanged), h("td", {}, i.inFrontmatter ? "im Frontmatter" : "neu im Text", i.note ? ` · ${i.note}` : ""));
+  });
+  const msg = h("div");
+  const save = h("button", {}, "Ausgewählte ins Frontmatter");
+  save.onclick = async () => {
+    const values = boxes.filter(([b]) => b.checked).map(([, v]) => v);
+    if (!values.length) return;
+    try { const w = await post("/api/incidents/iocs", { path: rel, values }); msg.replaceChildren(notice(`${w.added} IOC(s) übernommen`, "ok")); setTimeout(() => openIocs(rel, includePrivate), 800); }
+    catch (e) { msg.replaceChildren(notice(e.message, "err")); }
+  };
+  openDrawer(`IOCs – ${r.id || rel}`, [
+    notice("Deterministisch extrahiert (Regex), normalisiert und defangt. Interne IPs sind standardmäßig ausgeblendet."),
+    h("div", { class: "bar" }, h("label", { class: "inline" }, h("input", { type: "checkbox", checked: includePrivate, onchange: (e) => openIocs(rel, e.target.checked) }), " interne IPs zeigen")),
+    r.iocs.length ? h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["", "Typ", "Wert (defanged)", "Status"].map((t) => h("th", {}, t)))), h("tbody", {}, rows))) : notice("Keine IOCs gefunden"),
+    boxes.length ? h("div", { class: "bar" }, save, msg) : null,
+    h("div", { class: "kv" }, `Passende KQL-Queries (${r.suggestions.length})`),
+    r.suggestions.length ? h("div", { class: "list" }, r.suggestions.map((s) => h("div", { class: "item" },
+      h("span", { class: "t" }, s.title), h("span", { class: "s" }, s.matchedTypes.join(", ")),
+      h("button", { class: "mini", disabled: !s.complete || null, title: s.complete ? "mit befüllten Parametern öffnen" : "kein passender let-Parameter", onclick: () => openKql(s.path, s.overrides) }, "ausführen")))) : notice("Keine Query in der Library passt zu diesen IOC-Typen – ggf. /kql-new"),
+  ], { obsidian: obsidianUrl(rel) });
+}
+
 // ---------- Commands & Jobs ----------
 const GROUPS = [
   ["Tag & Vault", ["daily", "deadlines", "triage", "tidy", "weekly"]],
@@ -628,6 +676,9 @@ function showJob(id) {
     if (j.gitNote) nodes.push(notice(j.gitNote));
     if (j.revertedBy) nodes.push(notice(`Rückgängig gemacht (${j.revertedBy.slice(0, 8)})`, "ok"));
     if (j.files?.length) nodes.push(h("div", {}, h("div", { class: "kv" }, `Geänderte Dateien (${j.files.length})`), h("ul", { class: "files" }, j.files.map((f) => h("li", {}, `${f.status}  ${f.path}`)))));
+    if (j.lint && !j.lint.error) nodes.push(j.lint.issues.length
+      ? h("div", { class: `notice ${j.lint.errors ? "err" : ""}` }, h("b", {}, `Schema-Prüfung: ${j.lint.errors} Fehler, ${j.lint.warnings} Warnungen`), h("ul", { class: "files" }, j.lint.issues.map((i) => h("li", { class: `issue-${i.level}` }, `${i.level === "error" ? "✘" : "⚠"} ${i.path}: ${i.msg}`))))
+      : notice(`Schema-Prüfung: ${j.lint.checked} geänderte Notiz(en) ohne Befund`, "ok"));
     if (/^#+\s*(Offene Entscheidungen|Rückfragen)/m.test((j.output || "").slice(-4000)) && j.status !== "running") nodes.push(notice("Der Agent hat offene Entscheidungen/Rückfragen ausgegeben – siehe Ende der Ausgabe. Zum Klären: „Im Terminal fortsetzen“."));
     diffNode = diffNode || h("div");
     nodes.push(pre(j.output || (j.status === "queued" ? "… wartet in der Warteschlange" : "… läuft")), diffNode);
@@ -651,7 +702,7 @@ async function loadJobs() {
 }
 
 // ---------- KQL direkt ----------
-async function openKql(rel) {
+async function openKql(rel, presets = {}) {
   let note;
   try { note = await api(`/api/kql?path=${encodeURIComponent(rel)}`); }
   catch (e) { return openDrawer(rel, notice(e.message, "err")); }
@@ -662,7 +713,7 @@ async function openKql(rel) {
   if (!state.config.huntingEnabled) engine.disabled = true;
   const timespan = h("input", { value: "P7D", placeholder: "P7D / PT12H" });
   const params = h("div", { class: "params" }, note.params.map((p) => {
-    inputs[p.name] = h("input", { value: p.value });
+    inputs[p.name] = h("input", { value: presets[p.name] ?? p.value, class: presets[p.name] != null ? "preset" : null });
     return h("label", {}, `${p.name}${p.comment ? ` – ${p.comment}` : ""}`, inputs[p.name]);
   }));
   const result = h("div");
