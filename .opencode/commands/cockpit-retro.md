@@ -10,7 +10,10 @@ Signale sammeln (nur lesen):
    wiederkehrende Argumente und Nacharbeit-Dateien. Diese Zahlen **unverändert übernehmen**, nicht selbst zählen.
 2. Für mit ⚠ markierte Commands die Ursache verstehen: betroffene Job-Logs in `vault/Cockpit/_Logs/jobs/` lesen und
    bei Nacharbeit-Dateien `git -C vault log -p -2 -- <datei>` ansehen (was hat der Mensch korrigiert?).
-3. Inbox-Einträge und Quick Captures: wiederkehrende Themen ohne passenden Command.
+3. **Tokenverbrauch** (Abschnitt in `retro-stats`): Commands mit hohem Median je Aufruf oder niedrigem Cache-Anteil
+   ansehen. Typische Hebel: Command-Prompt kürzen, weniger Dateien „zur Sicherheit“ lesen, Suchindex
+   (`node dashboard/cli.mjs search`) statt `rg` über den ganzen Vault, feste Ausgabeformate. Konkrete Änderungen vorschlagen.
+4. Inbox-Einträge und Quick Captures: wiederkehrende Themen ohne passenden Command.
 
 Ergebnis `vault/Cockpit/_Cockpit/retro/<YYYY>-KW<NN>.md` mit:
 - Kennzahlen: Ausgabe von `retro-stats` unverändert einfügen

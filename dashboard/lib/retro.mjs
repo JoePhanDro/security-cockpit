@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { VaultGit } from "./git.mjs";
+import { readLedger, summarizeLedger, fmtTokens } from "./usage.mjs";
 
 const DAY = 86_400_000;
 
@@ -132,8 +133,12 @@ export async function retroStats(config, { days = 14 } = {}) {
   const jobs = readJobLogs(config.cockpitDir, { days });
   let rework = null;
   try { const c = await gitCommits(config, days); rework = c ? reworkFromCommits(c) : null; } catch { rework = null; }
-  return computeStats(jobs, rework, { days });
+  const stats = computeStats(jobs, rework, { days });
+  stats.usage = summarizeLedger(readLedger({ days }), config.usage?.prices || null);
+  return stats;
 }
+
+const money = (c) => (c ? `${c.amount.toFixed(2)} ${c.currency}${c.source === "preise" ? " (geschätzt)" : ""}` : "–");
 
 export function toMarkdown(s) {
   const out = [`## Kennzahlen (letzte ${s.days} Tage, deterministisch)`, "",
@@ -142,6 +147,17 @@ export function toMarkdown(s) {
     `- Nacharbeit (Job-Datei danach von Hand geändert): ${s.rework == null ? "– (Vault ohne Git)" : s.rework}`, "",
     "| Command | Läufe | Erfolg | Rückgängig | Nacharbeit | Lint-Fehler | Offene Entsch. | Median s | |", "|---|---:|---:|---:|---:|---:|---:|---:|---|",
     ...s.commands.map((c) => `| /${c.command} | ${c.runs} | ${c.successPct} % | ${c.reverted} | ${c.rework} | ${c.lintErrors} | ${c.openDecisions} | ${c.medianSec ?? "–"} | ${c.flag ? "⚠" : ""} |`)];
+  if (s.usage) {
+    const u = s.usage;
+    out.push("", `## Tokenverbrauch (letzte ${s.days} Tage)`, "");
+    if (!u.runs) out.push("Keine Messwerte – opencode liefert Tokens nur mit `--format json` (siehe `doctor`).");
+    else {
+      out.push(`- Gesamt: **${fmtTokens(u.total.tokens)}** Tokens in ${u.runs} Aufrufen (Input ${fmtTokens(u.total.input)}, Output ${fmtTokens(u.total.output)}, Cache gelesen ${fmtTokens(u.total.cacheRead)}) · Kosten ${money(u.total.cost)}`,
+        `- Heute: ${fmtTokens(u.today.tokens)} Tokens`, "",
+        "| Command | Aufrufe | Tokens gesamt | Median je Aufruf | Output | Cache-Anteil | Kosten |", "|---|---:|---:|---:|---:|---:|---:|",
+        ...u.commands.map((c) => `| ${c.command === "ra-map" ? "ra-map (RA-Vorab-Schritt)" : `/${c.command}`} | ${c.runs} | ${fmtTokens(c.total)} | ${fmtTokens(c.median)} | ${fmtTokens(c.usage.output)} | ${c.cacheShare} % | ${money(c.cost)} |`));
+    }
+  }
   if (s.repeatedArgs.length) out.push("", "**Wiederkehrende Argumente** (Kandidaten für eigene Commands/Vorlagen):", ...s.repeatedArgs.map((r) => `- /${r.command} „${r.args}“ × ${r.n}`));
   if (s.reworkFiles.length) out.push("", "**Nacharbeit-Dateien:**", ...s.reworkFiles.map((r) => `- ${r.file} (nach /${r.command})`));
   return out.join("\n") + "\n";

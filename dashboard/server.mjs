@@ -20,6 +20,7 @@ import { parseThreatModel, checkThreatModel, toTmBom, mitreCoverage } from "./li
 import { CloudChecks } from "./lib/cloudchecks.mjs";
 import { retroStats } from "./lib/retro.mjs";
 import { diagnose } from "./lib/doctor.mjs";
+import { VaultSearch } from "./lib/search.mjs";
 import { loadPolicy, parseRules, lintRules, toMarkdown as fwMarkdown, writeIntoNote as fwWrite } from "./lib/firewall.mjs";
 
 const config = loadConfig();
@@ -188,7 +189,13 @@ route("POST", /^\/api\/task\/toggle$/, async (req) => {
   if (!String(rel || "").endsWith(".md") || !Number.isInteger(line)) throw Object.assign(new Error("Ungültige Task-Angabe"), { status: 400 });
   return vault.toggleTask(String(rel), line, String(text || ""), done !== false);
 });
-route("GET", /^\/api\/search$/, (req, url) => vault.search(url.searchParams.get("q")));
+const vaultSearch = new VaultSearch(config);
+route("GET", /^\/api\/search$/, (req, url) => {
+  const prefix = `${config.cockpitFolder}/`;
+  return vaultSearch.search(String(url.searchParams.get("q") || "").slice(0, 500), { k: Math.min(30, Number(url.searchParams.get("k")) || 12) })
+    .map((h) => ({ ...h, vaultPath: h.path, path: h.path.startsWith(prefix) ? h.path.slice(prefix.length) : null, excerpt: h.snippet }));
+});
+route("GET", /^\/api\/search\/info$/, () => vaultSearch.info());
 route("GET", /^\/api\/note$/, (req, url) => {
   const rel = url.searchParams.get("path") || "";
   if (!rel.endsWith(".md")) throw Object.assign(new Error("Nur .md"), { status: 400 });
@@ -228,6 +235,7 @@ route("POST", /^\/api\/ask$/, async (req) => {
 route("GET", /^\/api\/jobs$/, () => runner.list());
 route("POST", /^\/api\/jobs$/, async (req) => { const { command, args } = await readBody(req); return runner.enqueue(String(command || ""), String(args || "")); });
 route("GET", /^\/api\/jobs\/([0-9a-f-]{36})$/, (req, url, m) => { const j = runner.get(m[1]); if (!j) throw Object.assign(new Error("Job nicht gefunden"), { status: 404 }); if (j.status !== "running") vault.cache = null; return j; });
+route("POST", /^\/api\/jobs\/([0-9a-f-]{36})\/resume$/, (req, url, m) => runner.resume(m[1]));
 route("POST", /^\/api\/jobs\/([0-9a-f-]{36})\/cancel$/, (req, url, m) => ({ ok: runner.cancel(m[1]) }));
 route("GET", /^\/api\/jobs\/([0-9a-f-]{36})\/diff$/, (req, url, m) => runner.diff(m[1]));
 route("POST", /^\/api\/jobs\/([0-9a-f-]{36})\/revert$/, async (req, url, m) => { const r = await runner.revert(m[1]); vault.cache = null; return r; });

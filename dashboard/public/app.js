@@ -755,6 +755,9 @@ async function openCloudCheck(id) {
 
 
 
+const fmtTok = (n) => (n == null ? "–" : n >= 1e6 ? `${(n / 1e6).toFixed(2)} Mio.` : n >= 1e4 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+const fmtCost = (c) => (c ? `${c.amount.toFixed(2)} ${c.currency}${c.source === "preise" ? "*" : ""}` : "–");
+
 // ---------- Diagnose ----------
 async function openDoctor(full = false) {
   openDrawer("Diagnose", notice(full ? "Prüfe inkl. az-Anmeldung, Resource Graph und Sentinel … (bis ~1 Minute)" : "Prüfe …"));
@@ -777,10 +780,13 @@ async function openRetro() {
   let s;
   try { s = await api("/api/retro-stats?days=14"); } catch (e) { return openDrawer("Kennzahlen", notice(e.message, "err")); }
   openDrawer("Cockpit-Kennzahlen (14 Tage)", [
-    h("div", { class: "kpis drawer-kpis" }, [["Jobs", s.total], ["Erfolg", `${s.successPct} %`], ["Rückgängig", `${s.revertPct} %`], ["Nacharbeit", s.rework ?? "–"]].map(([k, v]) => h("div", { class: "kpi" }, h("div", { class: "v" }, String(v)), h("div", { class: "l" }, k)))),
+    h("div", { class: "kpis drawer-kpis" }, [["Jobs", s.total], ["Erfolg", `${s.successPct} %`], ["Rückgängig", `${s.revertPct} %`], ["Nacharbeit", s.rework ?? "–"], ["Tokens 14 T.", fmtTok(s.usage?.total?.tokens)], ["Tokens heute", fmtTok(s.usage?.today?.tokens)]].map(([k, v]) => h("div", { class: "kpi" }, h("div", { class: "v" }, String(v)), h("div", { class: "l" }, k)))),
     s.commands.length ? h("div", { class: "table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {}, ["Command", "Läufe", "Erfolg", "Rückg.", "Nacharb.", "Lint", "Median s"].map((x) => h("th", {}, x)))),
       h("tbody", {}, s.commands.map((c) => h("tr", { class: c.flag ? "warnrow" : "" }, h("td", {}, `/${c.command}${c.flag ? " ⚠" : ""}`), h("td", {}, String(c.runs)), h("td", {}, `${c.successPct} %`), h("td", {}, String(c.reverted)), h("td", {}, String(c.rework)), h("td", {}, String(c.lintErrors)), h("td", {}, String(c.medianSec ?? "–"))))))) : notice("Noch keine Jobs im Zeitraum"),
+    s.usage?.runs ? h("div", {}, h("h4", {}, "Tokenverbrauch je Command"), h("div", { class: "table-wrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["Command", "Aufrufe", "Tokens", "Median/Aufruf", "Output", "Cache", "Kosten"].map((x) => h("th", {}, x)))),
+      h("tbody", {}, s.usage.commands.map((c) => h("tr", {}, h("td", {}, c.command === "ra-map" ? "ra-map (Vorab)" : `/${c.command}`), h("td", {}, String(c.runs)), h("td", {}, fmtTok(c.total)), h("td", {}, fmtTok(c.median)), h("td", {}, fmtTok(c.usage.output)), h("td", {}, `${c.cacheShare} %`), h("td", {}, fmtCost(c.cost)))))))) : notice("Noch keine Token-Messwerte – opencode muss `run --format json` unterstützen (Diagnose prüft das)."),
     s.repeatedArgs.length ? h("div", {}, h("h4", {}, "Wiederkehrende Argumente"), h("ul", {}, s.repeatedArgs.map((r) => h("li", {}, `/${r.command} „${r.args}“ × ${r.n}`)))) : null,
     h("div", { class: "bar" }, h("button", { onclick: () => runCommand("cockpit-retro", "") }, "/cockpit-retro starten")),
   ]);
@@ -843,7 +849,9 @@ function showJob(id) {
     const bar = h("div", { class: "bar" },
       kv("Status", j.status + (j.position ? ` (Position ${j.position})` : "") + (j.exitCode != null ? ` · Exit ${j.exitCode}` : "")),
       kv("Agent", j.agent || "–"),
-      j.reservedId ? kv("ID", j.reservedId) : null);
+      j.reservedId ? kv("ID", j.reservedId) : null,
+      j.tokens != null ? h("span", { class: "kv", title: j.usage ? `Input ${j.usage.input} · Output ${j.usage.output} · Reasoning ${j.usage.reasoning} · Cache gelesen ${j.usage.cacheRead} · Cache geschrieben ${j.usage.cacheWrite} · ${j.usage.tools} Werkzeugaufrufe` : "" }, "Tokens: ", h("b", {}, fmtTok(j.tokens))) : null,
+      j.resumeOf ? kv("Fortsetzung", "ja") : null);
     const actions = h("div", { class: "bar" });
     if (["running", "queued"].includes(j.status)) actions.append(h("button", { class: "ghost", onclick: async () => { await post(`/api/jobs/${id}/cancel`); tick(); } }, "Abbrechen"));
     if (j.files?.length) {
@@ -856,6 +864,12 @@ function showJob(id) {
         catch (e) { diffNode.replaceChildren(notice(e.message, "err")); }
       }, "ghost"));
     }
+    if (j.resumable) actions.append(h("button", { title: "Im Cockpit in derselben opencode-Session weitermachen – bereits Erledigtes wird nicht wiederholt", onclick: async (e) => {
+      e.target.disabled = true;
+      try { const nj = await post(`/api/jobs/${id}/resume`); loadJobs(); showJob(nj.id); }
+      catch (err) { e.target.disabled = false; diffNode.replaceChildren(notice(err.message, "err")); }
+    } }, "Fortsetzen"));
+    if (j.resumedBy) actions.append(h("button", { class: "ghost", onclick: () => showJob(j.resumedBy) }, "→ Fortsetzung"));
     if (!["running", "queued"].includes(j.status)) {
       actions.append(h("button", { class: "ghost", title: j.handoff, onclick: async (e) => {
         const cmd = `cd ~/security-cockpit && ${j.handoff}`;
@@ -888,6 +902,7 @@ async function loadJobs() {
   renderSimple("#jobs", jobs.slice(0, 10), (j) => h("div", { class: "item", onclick: () => showJob(j.id) },
     h("span", { class: "t mono" }, `/${j.command} ${j.args || ""}`),
     j.files?.length ? h("span", { class: "s" }, `${j.files.length} Dat.`) : null,
+    j.tokens != null ? h("span", { class: "s", title: "Tokens" }, fmtTok(j.tokens)) : null,
     h("span", { class: `s status-${j.status}` }, j.revertedBy ? "rückgängig" : j.status),
     h("span", { class: "s" }, new Date(j.queuedAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }))), "Noch keine Jobs");
 }
@@ -1105,7 +1120,15 @@ async function doSearch(q) {
   const box = $("#searchResults");
   if (!q.trim()) { box.hidden = true; return; }
   const res = await api(`/api/search?q=${encodeURIComponent(q)}`).catch(() => []);
-  box.replaceChildren(...(res.length ? res.map((r) => noteItem(r.path, r.title, [h("span", { class: "s" }, r.type || r.path.split("/")[0])])) : [h("div", { class: "item" }, h("span", { class: "s" }, "Keine Treffer"))]));
+  const vaultUrl = (p) => state.config.obsidianVaultName ? `obsidian://open?vault=${encodeURIComponent(state.config.obsidianVaultName)}&file=${encodeURIComponent(p.replace(/\.md$/, ""))}` : null;
+  const item = (r) => {
+    const right = [h("span", { class: "s" }, r.type || r.vaultPath.split("/")[0])];
+    const sub = h("div", { class: "kv snip" }, `${r.heading ? `${r.heading} · ` : ""}${r.excerpt || ""}`);
+    if (r.path) return noteItem(r.path, r.title, right, sub);
+    const url = vaultUrl(r.vaultPath);
+    return h("div", { class: "item", title: r.vaultPath, onclick: () => url && (location.href = url) }, h("span", { class: "t" }, `${r.title} ↗`), ...right, sub);
+  };
+  box.replaceChildren(...(res.length ? res.map(item) : [h("div", { class: "item" }, h("span", { class: "s" }, "Keine Treffer"))]));
   box.hidden = false;
 }
 async function capture() {

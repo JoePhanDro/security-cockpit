@@ -1,9 +1,31 @@
-#!/usr/bin/env bash
-# Fake-opencode für Tests: legt bei reservierter ID eine Notiz an, gibt Umgebung aus.
-P="${@: -1}"
-echo "FAKE agent=$3 config=${OPENCODE_CONFIG:-none}"
-ID=$(grep -o 'reservierte ID: [A-Z]*-[0-9-]*' <<<"$P" | head -1 | awk '{print $3}')
-if [[ -n "$ID" && "$ID" == R-* ]]; then
-  printf -- "---\ntype: risk\nid: %s\ntitle: Test\nstatus: identified\nlikelihood: 9\n---\n# Test\n" "$ID" > "$COCKPIT_TEST_VAULT/Cockpit/60-Risks/$ID-test.md"
-fi
-echo fertig
+#!/usr/bin/env node
+// Fake-opencode für Tests. Versteht: run --help, --format json, --agent, --session.
+// Marker im Prompt: [FAKE-FAIL] → Exit 1 · [FAKE-SLEEP n] → n Sekunden warten · [RA-MAP] → Feststellungen ausgeben.
+import fs from "node:fs";
+import path from "node:path";
+const a = process.argv.slice(2);
+if (a[0] === "run" && a[1] === "--help") { console.log("  --format  Output format [default|json]\n  --session  Session ID"); process.exit(0); }
+if (a[0] === "--version") { console.log("0.0.0-fake"); process.exit(0); }
+const opt = (n) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : ""; };
+const json = opt("--format") === "json";
+const session = opt("--session");
+const sid = session || `ses_fake${process.pid}`;
+const prompt = a[a.length - 1] || "";
+const out = (text) => json ? process.stdout.write(JSON.stringify({ type: "text", timestamp: Date.now(), sessionID: sid, part: { type: "text", text: text + "\n" } }) + "\n") : console.log(text);
+const tool = (name, input) => json && process.stdout.write(JSON.stringify({ type: "tool_use", sessionID: sid, part: { tool: name, state: { status: "completed", input } } }) + "\n");
+const finish = () => json && process.stdout.write(JSON.stringify({ type: "step_finish", sessionID: sid, part: { type: "step-finish", cost: 0, tokens: { input: Math.ceil(prompt.length / 4), output: 50, reasoning: 0, cache: { read: session ? 1000 : 0, write: 0 } } } }) + "\n");
+if (fs.existsSync(path.join(process.env.COCKPIT_TEST_VAULT || "/nonexistent", ".fake-calls"))) fs.appendFileSync(path.join(process.env.COCKPIT_TEST_VAULT, ".fake-calls"), `${session ? "resume " : ""}${prompt.slice(0, 600).replace(/\n/g, " ")}\n`);
+out(`FAKE agent=${opt("--agent")} config=${process.env.OPENCODE_CONFIG || "none"} session=${session || "-"}`);
+const m = prompt.match(/reservierte ID: ([A-Z]+-[0-9-]+)/);
+if (m && m[1].startsWith("R-") && process.env.COCKPIT_TEST_VAULT) {
+  const f = path.join(process.env.COCKPIT_TEST_VAULT, "Cockpit", "60-Risks", `${m[1]}-test.md`);
+  tool("write", { filePath: f });
+  fs.writeFileSync(f, `---\ntype: risk\nid: ${m[1]}\ntitle: Test\nstatus: identified\nlikelihood: 9\n---\n# Test\n`);
+}
+if (prompt.includes("[RA-MAP]")) {
+  const doc = (prompt.match(/Dokument: (.+)/) || [])[1] || "?";
+  out(`## Kontext\n- Ausschnitt aus ${doc}\n## Assets\n- Datenbank\n## Bedrohungen und Schwachstellen\n- Admin-Port offen\n## Vorhandene Maßnahmen\n- MFA\n## Lücken und offene Punkte\n- Backup ungetestet\n## Belege\n- „Port 3389 offen“ (S. 1)`);
+}
+const sleep = prompt.match(/\[FAKE-SLEEP (\d+)\]/);
+const done = () => { finish(); out("fertig"); process.exit(prompt.includes("[FAKE-FAIL]") ? 1 : 0); };
+if (sleep) setTimeout(done, Number(sleep[1]) * 1000); else done();

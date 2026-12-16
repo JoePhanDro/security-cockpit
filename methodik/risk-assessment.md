@@ -10,6 +10,7 @@ Cockpit/62-Assessments/RA-YYYY-NNN-<name>/
   assessment.md      Scope, Kontext, Stand (Template) – vom Nutzer ergänzt
   input/             Eingangsdokumente (Konzepte, Diagramme, Fragebögen, Verträge, Scans …)
   _extract/          automatisch erzeugte Textfassungen mit Fundstellen ([Seite n], [Blatt x], [Folie n])
+    _feststellungen.md   vom Cockpit verdichtet: je Ausschnitt Kontext/Assets/Bedrohungen/Maßnahmen/Lücken/Belege
   risks.json         strukturierte Risiken (Agent) – Freigabe/Export-Vermerke (Dashboard/Export-Skript)
   report.md          Assessment-Bericht (Agent)
 ```
@@ -20,7 +21,8 @@ Quellen für alle RAs: `methodik/quellen/` (ISO/IEC 27005, Mindeststandard) → 
 
 1. **Kontext (ISO 27005 Kap. 6/7)**: `assessment.md` lesen → Scope, Schutzbedarf, Annahmen, Out-of-Scope.
    Fehlt Wesentliches: als „offen:“ dokumentieren, nicht erfinden.
-2. **Eingänge sichten**: `_extract/_index.md`, dann relevante Extrakte. Für jede Feststellung Fundstelle notieren
+2. **Eingänge sichten**: `_extract/_feststellungen.md` (Map-Schritt des Cockpits); Volltext nur gezielt per
+   `node dashboard/cli.mjs ra-chunk <RA> <ausschnitt-id>` oder `rg`, nie komplett. Für jede Feststellung Fundstelle notieren
    (`input/datei.pdf`, `Seite 4`).
 3. **Mindeststandard abgleichen**: Anforderungen, die für den Scope relevant sind, mit Status
    `erfüllt | teilweise | nicht erfüllt | nicht bewertbar` + Beleg. Lücken sind Schwachstellen-Kandidaten.

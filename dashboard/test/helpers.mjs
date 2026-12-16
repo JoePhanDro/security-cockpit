@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const BIN = path.join(REPO, "dashboard", "test", "bin");
+// Lokale Daten (Token-Protokoll, Suchindex, RA-Cache) der Tests nie im Repo ablegen
+process.env.COCKPIT_DATA_DIR ||= fs.mkdtempSync(path.join(os.tmpdir(), "cockpit-data-"));
 
 export function hasPython(mod = "openpyxl") {
   try { execFileSync("python3", ["-c", `import ${mod}`], { stdio: "ignore" }); return true; } catch { return false; }

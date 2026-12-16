@@ -10,6 +10,7 @@ import { ID_RULES, nextId } from "./ids.mjs";
 import { Vault } from "./vault.mjs";
 import { lintVault } from "./schema.mjs";
 import { indexIds } from "./mindeststandard.mjs";
+import { EventStream, addUsage, emptyUsage, recordUsage, supportsJsonFormat, totalTokens } from "./usage.mjs";
 
 const COMMAND_DIR = path.join(ROOT, ".opencode", "commands");
 const MAX_OUTPUT = 400_000;
@@ -68,9 +69,37 @@ export class Runner {
       .filter((f) => f.endsWith(".md"))
       .map((f) => {
         const { fm, body } = parseNote(fs.readFileSync(path.join(COMMAND_DIR, f), "utf8"));
-        return { name: f.replace(/\.md$/, ""), description: fm.description || "", agent: fm.agent || null, readonly: fm.readonly === true, hidden: fm.hidden === true, template: body };
+        return { name: f.replace(/\.md$/, ""), description: fm.description || "", agent: fm.agent || null, readonly: fm.readonly === true, hidden: fm.hidden === true, pre: fm.pre ? String(fm.pre) : null, template: body };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Abgebrochenen/fehlgeschlagenen Job in derselben opencode-Session fortsetzen (Kontext bleibt erhalten). */
+  resume(id) {
+    const prev = this.jobs.get(id);
+    if (!prev) throw Object.assign(new Error("Job nicht gefunden"), { status: 404 });
+    if (["running", "queued"].includes(prev.status)) throw new Error("Job läuft noch");
+    if (prev.readonly) throw new Error("Nur-lesende Jobs bitte neu stellen");
+    if (prev.resumedBy) throw new Error("Bereits fortgesetzt – bitte die Fortsetzung öffnen");
+    if (!prev.sessionID) throw new Error("Keine opencode-Session bekannt (opencode ohne --format json?) – Job bitte neu starten");
+    const job = this.#newJob({ command: prev.command, args: prev.args, agent: prev.agent, readonly: false });
+    Object.assign(job, { resumeOf: prev.id, sessionID: prev.sessionID, reservedId: prev.reservedId, resumeReason: prev.timedOut ? "Timeout" : prev.status === "cancelled" ? "manuell abgebrochen" : `Exit ${prev.exitCode ?? "?"}`, resumeFiles: (prev.files || []).map((f) => f.path) });
+    prev.resumedBy = job.id;
+    this.queue.push(job.id);
+    this.#pump();
+    return this.publicJob(job);
+  }
+
+  #newJob({ command, args, agent, readonly }) {
+    const job = {
+      id: randomUUID(), command, args, agent, status: "queued", readonly,
+      queuedAt: Date.now(), startedAt: null, endedAt: null, exitCode: null, output: "",
+      reservedId: null, beforeSha: null, afterSha: null, files: [], gitNote: null, revertedBy: null, logPath: null,
+      usage: null, sessionID: null, resumeOf: null, resumedBy: null, timedOut: false,
+    };
+    this.jobs.set(job.id, job);
+    this.#prune();
+    return job;
   }
 
   enqueue(name, argString = "") {
@@ -79,13 +108,7 @@ export class Runner {
     if (!cmd) throw new Error(`Unbekannter Command: ${name}`);
     argString = String(argString || "").trim();
     if (argString.length > 8000) throw new Error("Argumente zu lang");
-    const job = {
-      id: randomUUID(), command: name, args: argString, agent: cmd.agent, status: "queued", readonly: cmd.readonly,
-      queuedAt: Date.now(), startedAt: null, endedAt: null, exitCode: null, output: "",
-      reservedId: null, beforeSha: null, afterSha: null, files: [], gitNote: null, revertedBy: null, logPath: null,
-    };
-    this.jobs.set(job.id, job);
-    this.#prune();
+    const job = this.#newJob({ command: name, args: argString, agent: cmd.agent, readonly: cmd.readonly });
     if (cmd.readonly) {
       // Nur-lesende Jobs (z. B. „Frag den Vault“): eigene Spur, kein Git, keine Warteschlange (max. 2 parallel)
       if ([...this.jobs.values()].filter((j) => j.readonly && j.status === "running").length >= 2) throw new Error("Bereits 2 Fragen in Arbeit – bitte kurz warten");
@@ -114,42 +137,98 @@ export class Runner {
     if (job.output.length > MAX_OUTPUT) job.output = "…(gekürzt)…\n" + job.output.slice(-MAX_OUTPUT);
   }
 
-  /** opencode ohne Shell starten (Argumente als Array). */
-  #spawn(job, cmd, prompt, envConfig = {}) {
-    const append = (c) => this.#append(job, c);
+  async #jsonMode() {
+    const v = this.config.runner?.jsonEvents;
+    if (v === true || v === false) return v;
+    return supportsJsonFormat(this.config.runner.cmd);
+  }
+
+  /**
+   * opencode einmal aufrufen (ohne Shell, Argumente als Array). Wird für Jobs und für Vorab-Schritte (RA-Map) genutzt.
+   * @returns {Promise<{code:number|null, failed:boolean, timedOut:boolean, usage:object|null, sessionID:string|null}>}
+   */
+  async invoke({ prompt, agent = null, env: envConfig = {}, session = null, onText = () => {}, onKill = () => {}, timeoutMinutes }) {
     const runner = this.config.runner;
+    const json = await this.#jsonMode();
     const args = [];
     for (const a of runner.args) {
       if (a === "{agent}") {
-        if (!cmd.agent) { if (args[args.length - 1]?.startsWith("--")) args.pop(); continue; }
-        args.push(cmd.agent);
+        if (!agent) { if (args[args.length - 1]?.startsWith("--")) args.pop(); continue; }
+        args.push(agent);
       } else args.push(a === "{prompt}" ? prompt : a);
     }
+    const extra = [];
+    if (json && !args.includes("--format")) extra.push("--format", "json");
+    if (session) extra.push("--session", session);
+    if (extra.length) { const i = args.indexOf("run"); args.splice(i >= 0 ? i + 1 : 0, 0, ...extra); }
     const env = { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" };
     for (const [k, v] of Object.entries(envConfig || {})) env[k] = typeof v === "string" && v.startsWith("./") ? path.join(ROOT, v) : v;
+    const stream = new EventStream(onText);
     return new Promise((resolve) => {
       let child;
+      const res = { code: null, failed: false, timedOut: false, usage: null, sessionID: session || null };
       try {
         child = spawn(runner.cmd, args, { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
-      } catch (e) { append(`[Start fehlgeschlagen: ${e.message}]\n`); job.result = "failed"; return resolve(); }
-      job.kill = () => child.kill("SIGTERM");
-      child.stdout.on("data", append);
-      child.stderr.on("data", append);
-      const timer = setTimeout(() => { append("\n[Timeout – Job abgebrochen. Wartet opencode evtl. auf eine Freigabe? Siehe README „Nicht-interaktive Jobs“.]\n"); child.kill("SIGTERM"); }, (runner.timeoutMinutes || 20) * 60_000);
-      child.on("error", (e) => { append(`\n[Fehler beim Start: ${e.message}]\n`); job.result = "failed"; });
+      } catch (e) { onText(`[Start fehlgeschlagen: ${e.message}]\n`); res.failed = true; return resolve(res); }
+      onKill(() => child.kill("SIGTERM"));
+      child.stdout.on("data", (c) => (json ? stream.push(c) : onText(c)));
+      child.stderr.on("data", (c) => onText(c));
+      const timer = setTimeout(() => { res.timedOut = true; onText("\n[Timeout – Lauf abgebrochen. Wartet opencode evtl. auf eine Freigabe? Siehe README „Nicht-interaktive Jobs“. Fortsetzen ist möglich.]\n"); child.kill("SIGTERM"); }, (timeoutMinutes || runner.timeoutMinutes || 20) * 60_000);
+      child.on("error", (e) => { onText(`\n[Fehler beim Start: ${e.message}]\n`); res.failed = true; });
       child.on("close", (code) => {
         clearTimeout(timer);
-        job.exitCode = code;
-        job.result ??= code === 0 ? "done" : "failed"; // Status wird erst nach Nachbearbeitung gesetzt
-        resolve();
+        stream.end();
+        res.code = code;
+        if (stream.events) res.usage = stream.usage;
+        res.sessionID = stream.sessionID || res.sessionID;
+        resolve(res);
       });
     });
+  }
+
+  /** Job-Lauf von opencode inkl. Token-Buchhaltung. */
+  async #spawn(job, cmd, prompt, envConfig = {}, session = null) {
+    const r = await this.invoke({ prompt, agent: cmd.agent, env: envConfig, session, onText: (c) => this.#append(job, c), onKill: (k) => { job.kill = k; } });
+    job.exitCode = r.code;
+    job.timedOut = job.timedOut || r.timedOut;
+    if (r.sessionID) job.sessionID = r.sessionID;
+    if (r.usage) {
+      job.usage = addUsage(job.usage || emptyUsage(), r.usage);
+      recordUsage({ command: job.command, job: job.id, session: r.sessionID, readonly: !!job.readonly, resume: !!job.resumeOf, exit: r.code, usage: r.usage });
+    }
+    job.result ??= !r.failed && r.code === 0 ? "done" : "failed"; // Status wird erst nach Nachbearbeitung gesetzt
+  }
+
+  /** Vorab-Schritte aus dem Command-Frontmatter (`pre:`): deterministisch bzw. gecacht, vor dem eigentlichen Lauf. */
+  async #preStep(job, cmd, prompt) {
+    if (!cmd.pre) return prompt;
+    const log = (t) => this.#append(job, `[Cockpit] ${t}\n`);
+    if (cmd.pre === "vault-search") {
+      const { VaultSearch, formatHits } = await import("./search.mjs");
+      const a = String(job.args || "");
+      const q = (a.match(/^Frage: ([\s\S]*?)(?:\n\n|$)/)?.[1] || a).slice(0, 600);
+      this.search ??= new VaultSearch(this.config);
+      const hits = this.search.search(q, { k: 8 });
+      if (!hits.length) return prompt;
+      log(`Suchindex: ${hits.length} Treffer vorab übergeben`);
+      return `[Cockpit] Vorab im Suchindex (BM25) gefundene Stellen zur Frage – zuerst diese nutzen; Dateien nur öffnen, wenn die Ausschnitte nicht reichen:\n${formatHits(hits)}\n\n${prompt}`;
+    }
+    if (cmd.pre === "ra-map") {
+      const { mapAssessment } = await import("./ramap.mjs");
+      const r = await mapAssessment(this, this.config, splitArgs(job.args)[0], { log, job });
+      if (r.usage) job.usage = addUsage(job.usage || emptyUsage(), r.usage);
+      if (r.failed) throw Object.assign(new Error(`Map-Schritt: ${r.failed} Ausschnitt(e) fehlgeschlagen – erneut starten, fertige Ausschnitte bleiben im Cache`), { pre: true });
+      return `[Cockpit] Map-Schritt erledigt: ${r.rel} – ${r.docs} Dokument(e), ${r.chunks} Ausschnitt(e), davon ${r.mapped} neu zusammengefasst, ${r.cached} aus dem Cache, ${r.verbatim} kleine Dokumente im Wortlaut. Volltext ≈ ${r.fullTokens} Tokens, Feststellungen ≈ ${r.findingTokens} Tokens.\n\n${prompt}`;
+    }
+    log(`Unbekannter Vorab-Schritt „${cmd.pre}“ – ignoriert`);
+    return prompt;
   }
 
   async #executeReadonly(job, cmd) {
     job.status = "running";
     job.startedAt = Date.now();
-    const prompt = `${READONLY_PREAMBLE}\n${expandTemplate(cmd.template, job.args)}`;
+    let prompt = `${READONLY_PREAMBLE}\n${expandTemplate(cmd.template, job.args)}`;
+    try { prompt = await this.#preStep(job, cmd, prompt); } catch (e) { this.#append(job, `[Vorab-Schritt fehlgeschlagen: ${e.message}]\n`); }
     const env = { ...(this.config.runner.env || {}), OPENCODE_CONFIG: this.config.runner.readonlyConfig || "./opencode.readonly.json" };
     await this.#spawn(job, cmd, prompt, env);
     job.endedAt = Date.now();
@@ -178,14 +257,20 @@ export class Runner {
 
     // 2) ID reservieren (falls der Command eine fortlaufende ID braucht)
     let prompt = expandTemplate(cmd.template, job.args);
-    if (ID_RULES[job.command]) {
+    if (job.resumeOf) {
+      // Fortsetzung in derselben Session: Aufgabe und bisheriger Verlauf liegen opencode schon vor
+      prompt = `${NON_INTERACTIVE}\n[Cockpit] FORTSETZUNG: Der vorige Lauf dieser Session wurde abgebrochen (${job.resumeReason}). Prüfe kurz den aktuellen Stand der Dateien und mache dort weiter, wo du aufgehört hast. Nichts doppelt anlegen, Erledigtes nicht wiederholen.${job.reservedId ? ` Reservierte ID weiterhin: ${job.reservedId}.` : ""}${job.resumeFiles?.length ? `\nBereits geänderte Dateien: ${job.resumeFiles.slice(0, 30).join(", ")}` : ""}`;
+    } else if (ID_RULES[job.command]) {
       job.reservedId = nextId(this.config.cockpitDir, ID_RULES[job.command]());
       prompt = `[Cockpit] Vom Cockpit reservierte ID: ${job.reservedId} – verwende exakt diese ID, ermittle keine eigene.\n\n${prompt}`;
     }
-    prompt = `${NON_INTERACTIVE}\n${prompt}`;
+    if (!job.resumeOf) prompt = `${NON_INTERACTIVE}\n${prompt}`;
 
-    // 3) opencode starten
-    await this.#spawn(job, cmd, prompt, this.config.runner.env);
+    // 3) Vorab-Schritt (z. B. RA-Map mit Cache) und opencode starten
+    let preOk = true;
+    try { prompt = await this.#preStep(job, cmd, prompt); }
+    catch (e) { preOk = false; this.#append(job, `\n[${e.message}]\n`); job.result = "failed"; }
+    if (preOk && job.status === "running") await this.#spawn(job, cmd, prompt, this.config.runner.env, job.resumeOf ? job.sessionID : null);
     job.endedAt = Date.now();
     delete job.kill;
 
@@ -226,7 +311,10 @@ export class Runner {
     const content = [
       "---", "type: joblog", `command: ${job.command}`, `agent: ${job.agent || ""}`, `status: ${job.status === "running" ? job.result || "running" : job.status}`,
       `exit: ${job.exitCode ?? ""}`, `started: ${new Date(job.startedAt).toISOString()}`, `ended: ${new Date(job.endedAt).toISOString()}`,
-      `reserved_id: ${job.reservedId || ""}`, `before: ${job.beforeSha || ""}`, `args: ${JSON.stringify(String(job.args || "").slice(0, 300))}`, "---",
+      `reserved_id: ${job.reservedId || ""}`, `before: ${job.beforeSha || ""}`, `args: ${JSON.stringify(String(job.args || "").slice(0, 300))}`,
+      `session: ${job.sessionID || ""}`, `resume_of: ${job.resumeOf || ""}`, `timed_out: ${job.timedOut ? "true" : "false"}`,
+      ...(job.usage ? [`tokens_total: ${totalTokens(job.usage)}`, `tokens_input: ${job.usage.input}`, `tokens_output: ${job.usage.output}`, `tokens_reasoning: ${job.usage.reasoning}`, `tokens_cache_read: ${job.usage.cacheRead}`, `tokens_cache_write: ${job.usage.cacheWrite}`, `cost: ${job.usage.cost}`] : []),
+      "---",
       `# /${job.command} ${job.args}`, "", "## Prompt", "```text", prompt.slice(0, 20_000), "```", "", "## Ausgabe", "```text", job.output.slice(-100_000), "```", "",
     ].join("\n");
     fs.writeFileSync(path.join(this.config.cockpitDir, rel), content);
@@ -258,7 +346,9 @@ export class Runner {
   publicJob(job, withOutput = false) {
     const { kill, output, ...rest } = job;
     rest.position = job.status === "queued" ? this.queue.indexOf(job.id) + 1 : null;
-    rest.handoff = this.config.runner.handoff || "opencode --continue";
+    rest.handoff = job.sessionID ? `opencode --session ${job.sessionID}` : this.config.runner.handoff || "opencode --continue";
+    rest.tokens = job.usage ? totalTokens(job.usage) : null;
+    rest.resumable = !job.readonly && !!job.sessionID && ["failed", "cancelled"].includes(job.status) && !job.resumedBy;
     return withOutput ? { ...rest, output } : rest;
   }
 

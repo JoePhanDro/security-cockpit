@@ -107,6 +107,14 @@ export async function diagnose(config, { quick = false, configError = null } = {
   const ocV = await run(oc, ["--version"], { timeout: 20_000 });
   if (ocV.missing) add("opencode", "opencode", "fail", `${oc} nicht gefunden`, "opencode in der WSL installieren bzw. runner.cmd in cockpit.config.json anpassen");
   else add("opencode", "opencode", ocV.ok ? "ok" : "warn", ocV.ok ? firstLine(ocV.stdout) : short(ocV.stderr));
+  if (!ocV.missing) {
+    const help = await run(oc, ["run", "--help"], { timeout: 20_000 });
+    const fmt = /--format\b/.test(`${help.stdout}\n${help.stderr}`);
+    const forced = config.runner?.jsonEvents;
+    add("opencode", "Token-Messung (run --format json)", forced === false ? "warn" : fmt || forced === true ? "ok" : "warn",
+      forced === false ? "per runner.jsonEvents=false abgeschaltet" : fmt ? "unterstützt – Tokens und Session-ID je Job" : "nicht erkannt – keine Token-Zahlen, kein Fortsetzen",
+      forced === false ? "runner.jsonEvents entfernen" : fmt ? "" : "opencode aktualisieren oder runner.jsonEvents=true setzen, falls die Hilfe den Schalter nur nicht anzeigt");
+  }
   for (const f of ["opencode.json", "opencode.dashboard.json", "opencode.readonly.json"]) {
     const p = path.join(ROOT, f);
     let status = "ok", detail = f;
@@ -197,6 +205,16 @@ export async function diagnose(config, { quick = false, configError = null } = {
     const st = await run("gh", ["auth", "status"], { timeout: 30_000 });
     add("GitHub", "gh Anmeldung", st.ok ? "ok" : "warn", st.ok ? "angemeldet" : short(`${st.stderr}\n${st.stdout}`.split("\n").find((l) => /not logged|fail|invalid|expired|✗|X /i.test(l)) || "nicht angemeldet"), st.ok ? "" : "gh auth login (bei Enterprise mit SSO: Token für die Org autorisieren)");
   }
+
+  // --- Lokale Daten (Token-Protokoll, Suchindex, RA-Cache)
+  const dataDir = process.env.COCKPIT_DATA_DIR || path.join(ROOT, ".cockpit-data");
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.accessSync(dataDir, fs.constants.W_OK);
+    const size = (f) => { try { return fs.statSync(path.join(dataDir, f)).size; } catch { return 0; } };
+    const cache = fs.existsSync(path.join(dataDir, "ra-cache")) ? fs.readdirSync(path.join(dataDir, "ra-cache")).length : 0;
+    add("Lokale Daten", "Datenordner", "ok", `${dataDir} · Suchindex ${Math.round(size("search-index.json") / 1024)} KB · Token-Protokoll ${Math.round(size("usage.jsonl") / 1024)} KB · RA-Cache ${cache} Ausschnitte`);
+  } catch (e) { add("Lokale Daten", "Datenordner", "fail", `${dataDir}: ${e.message}`, "Schreibrechte im Repo-Ordner prüfen oder COCKPIT_DATA_DIR setzen"); }
 
   // --- Dashboard
   const port = config.port || 3000;

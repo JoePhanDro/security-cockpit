@@ -14,6 +14,8 @@
 //   node dashboard/cli.mjs tm-check <TM.md> [--json] · tm-export <TM.md> [--out f] [--force] · mitre-coverage [--json]
 //   node dashboard/cli.mjs ms-index [--inspect] · ms-find <text|ID> · ms-check · ms-coverage [--json]   (Mindeststandard)
 //   node dashboard/cli.mjs doctor [--quick] [--json]                        (Umgebungsdiagnose mit Abhilfen)
+//   node dashboard/cli.mjs ra-prepare|ra-map <RA-…>, ra-chunk <RA-…> <ausschnitt-id>  (RA Map-Reduce mit Cache)
+//   node dashboard/cli.mjs search "<begriffe>" [-k 8] [--type risk] [--path …] [--json]   (BM25-Index über den Vault)
 //   node dashboard/cli.mjs retro-stats [--days 14] [--json]                (Kennzahlen aus Job-Logs + Git)
 //   node dashboard/cli.mjs cloud-check list | run <id|all> | show <id>   (feste Resource-Graph-Checks, nur lesend)
 //   node dashboard/cli.mjs new <typ> --title "…" [--id ID] [--name kurz] [--set feld=wert …]   (Notiz-Gerüst aus Vorlage)
@@ -175,6 +177,42 @@ if (cmd === "deadlines") {
       }
     } else { console.error(`Unbekannt: ${cmd}`); process.exit(2); }
   }
+} else if (cmd === "ra-prepare" || cmd === "ra-chunk" || cmd === "ra-map") {
+  const ram = await import("./lib/ramap.mjs");
+  const id = argv[0];
+  if (!/^RA-\d{4}-\d{3,}$/.test(id || "")) { console.error(`${cmd} <RA-YYYY-NNN>${cmd === "ra-chunk" ? " <ausschnitt-id>" : ""}`); process.exit(2); }
+  if (cmd === "ra-chunk") {
+    const c = ram.chunkById(config, id, argv[1]);
+    if (!c) { console.error(`Ausschnitt ${argv[1]} nicht gefunden – IDs stehen in _extract/_feststellungen.md bzw. ra-prepare`); process.exit(1); }
+    console.log(`# ${c.source} · ${c.id}${c.pages ? ` (${c.pages})` : ""}\n\n${c.text}`);
+  } else if (cmd === "ra-prepare") {
+    const p = ram.planAssessment(config, id);
+    const rows = p.docs.map((d) => ({ source: d.source, chars: d.chars, mode: d.verbatim ? "Wortlaut" : `${d.chunks.length} Ausschnitte, ${d.chunks.filter((c) => c.cached).length} im Cache`, chunks: d.chunks.map(({ text, ...c }) => c) }));
+    const todo = p.docs.reduce((a, d) => a + d.chunks.filter((c) => !c.cached).length, 0);
+    if (argv.includes("--json")) console.log(JSON.stringify({ docs: rows, todo, fullTokens: ram.estTokens(p.fullChars) }, null, 2));
+    else {
+      for (const r of rows) console.log(`${r.source}  (${r.chars} Zeichen ≈ ${ram.estTokens(r.chars)} Tokens) → ${r.mode}`);
+      console.log(`\nVolltext gesamt ≈ ${ram.estTokens(p.fullChars)} Tokens · noch zu kartieren: ${todo} Ausschnitt(e)`);
+    }
+  } else {
+    const { Runner } = await import("./lib/runner.mjs");
+    const r = await ram.mapAssessment(new Runner(config), config, id, { log: (t) => console.log(t) });
+    console.log(`\n${r.rel}: ${r.mapped} neu, ${r.cached} aus Cache, ${r.failed} fehlgeschlagen · Volltext ≈ ${r.fullTokens}, Feststellungen ≈ ${r.findingTokens} Tokens`);
+    process.exit(r.failed ? 1 : 0);
+  }
+} else if (cmd === "search") {
+  const { VaultSearch, formatHits } = await import("./lib/search.mjs");
+  const vs = new VaultSearch(config);
+  if (argv.includes("--rebuild")) { try { fs.unlinkSync(vs.file); } catch { /* */ } }
+  if (argv.includes("--info")) { console.log(JSON.stringify(vs.info(), null, 2)); process.exit(0); }
+  const k = Number(flag("-k")) || 8;
+  const type = flag("--type");
+  const prefix = flag("--path");
+  const json = argv.includes("--json");
+  const q = argv.filter((x) => !x.startsWith("--")).join(" ");
+  if (!q) { console.error('search "<suchbegriffe>" [-k 8] [--type risk] [--path Cockpit/60-Risks] [--json] [--rebuild] [--info]'); process.exit(2); }
+  const hits = vs.search(q, { k, type, prefix });
+  console.log(json ? JSON.stringify(hits, null, 2) : hits.length ? formatHits(hits) : "Keine Treffer.");
 } else if (cmd === "retro-stats") {
   const { retroStats, toMarkdown } = await import("./lib/retro.mjs");
   const i = argv.indexOf("--days");

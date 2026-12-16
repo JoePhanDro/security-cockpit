@@ -95,6 +95,20 @@ Tasks mit 📅 lassen sich direkt in der Fristenliste abhaken. Das Cockpit setzt
 Den Button **„Frag den Vault“** gibt es oben, an jeder Notiz und in der System- und Risikoansicht. Folgefragen behalten den Verlauf, und „Als Notiz speichern“ legt die Antwort in die Inbox.
 Technisch läuft das über eine eigene Spur: Der Agent `vault-reader` arbeitet mit `opencode.readonly.json` (alles Schreibende verboten), ohne Git-Snapshots und parallel zu laufenden Jobs.
 
+Vor jeder Frage sucht das Cockpit im **lokalen Suchindex** (BM25, abschnittsweise über den ganzen Vault) und gibt die besten 8 Stellen mit Ausschnitt direkt in den Prompt. Der Agent muss damit nicht erst per `rg` suchen und Dateien öffnen; er liest nur nach, wenn die Ausschnitte nicht reichen. Derselbe Index steckt hinter dem Suchfeld oben und hinter `node dashboard/cli.mjs search "<begriffe>"` (Filter `--type`, `--path`).
+- Index unter `.cockpit-data/search-index.json`, wird alle 60 s inkrementell nach Änderungszeit nachgezogen (`--rebuild` baut neu).
+- Umlaute werden vereinheitlicht, Wortendungen gekürzt, IDs wie `R-2026-004` und Spaltennamen wie `SigninLogs.UserPrincipalName` bleiben als Ganzes suchbar, „firewall“ findet auch „Firewallregel“.
+- Reines JavaScript statt SQLite/FTS5: `node:sqlite` gibt es erst ab Node 22, das Cockpit läuft ab Node 18.
+
+## Tokenverbrauch
+
+Der Runner startet opencode mit `run --format json` (sofern die Version das kann, `doctor` prüft es) und liest daraus je Schritt die Tokens (Input, Output, Reasoning, Cache gelesen/geschrieben), gemeldete Kosten und die Session-ID.
+- **Je Job:** im Job-Fenster und in der Job-Liste; im Job-Log als `tokens_*`-Felder.
+- **Protokoll:** jeder Aufruf – auch „Frag den Vault“ und der RA-Vorab-Schritt (`ra-map`) – landet in `.cockpit-data/usage.jsonl`.
+- **Auswertung:** `node dashboard/cli.mjs retro-stats` bzw. Button „Kennzahlen“: Tokens je Command gesamt und als Median je Aufruf, Output-Anteil, Cache-Anteil, heute/14 Tage. `/cockpit-retro` nutzt die Zahlen für Sparvorschläge.
+- **Kosten:** Meldet opencode Kosten (Preise im Provider-Modell hinterlegt), werden die genommen. Beim eigenen Azure-Deployment meist nicht – dann optional `usage.prices` in `cockpit.config.json` setzen (je 1 Mio. Tokens, z. B. `{"currency":"EUR","input":2.5,"output":10,"cacheRead":1.25}`); Anzeige mit `*` = geschätzt.
+- Gemessen werden nur Läufe über das Cockpit. Eigene opencode-Sitzungen im Terminal zählt opencode selbst.
+
 ## Obsidian-Plugin
 
 `setup.sh` kopiert `obsidian-plugin/security-cockpit` nach `<Vault>/.obsidian/plugins/`. Danach: in Obsidian **Community-Plugins** aktivieren, „Security Cockpit“ einschalten, URL (`http://127.0.0.1:3000`) und Token (`.cockpit-token`) eintragen, dann „Verbindung testen“.
@@ -130,6 +144,8 @@ Grundsatz: **Struktur, IDs, Prüfungen und Datenverarbeitung macht Code. Das LLM
 
 | Baustein | Aufruf | Wirkung |
 |---|---|---|
+| **Suchindex** | `node dashboard/cli.mjs search "<begriffe>" [-k 8] [--type …] [--path …] [--json]` | BM25 über den ganzen Vault, abschnittsweise, inkrementell. Liefert Top-k-Stellen mit Ausschnitt; wird „Frag den Vault“ vorab mitgegeben. |
+| **RA-Vorbereitung** | `node dashboard/cli.mjs ra-prepare RA-…`, `ra-map RA-…`, `ra-chunk RA-… <id>` | Zerlegung der Extrakte in Ausschnitte, Cache-Stand, Token-Schätzung; Map-Schritt auch einzeln ausführbar; Volltext eines Ausschnitts gezielt. |
 | **Diagnose** | `node dashboard/cli.mjs doctor [--quick] [--json]`, Button „Diagnose“ im Dashboard | Prüft Node, Konfiguration, Vault (beschreibbar), Git (Ort des Git-Ordners, `fsck`), opencode und dessen Konfigurationen, Python-Module, Register (Pfad, Excel-Sperre, Mapping), lokale Quellen, Mindeststandard-Index, `az` (Anmeldung, Resource Graph, KQL auf dem Workspace), `aws`, `gh`, Port und Token-Rechte – jeweils mit konkreter Abhilfe. `--quick` lässt Cloud-Aufrufe weg und läuft automatisch bei `./scripts/start.sh`. |
 | **Notiz-Gerüste** | `node dashboard/cli.mjs new <typ> --title "…" [--id …] [--set feld=wert]` | Vorlage, ID, Dateiname und Frontmatter kommen vom Code. Die Commands nutzen das verpflichtend. |
 | **Schema-Prüfung** | `node dashboard/cli.mjs lint [datei …]` | Prüft Pflichtfelder je `type`, Datumsformate, zulässige Werte, Wertebereiche, Muster (MITRE, Subscription-/Account-IDs), doppelte IDs und ob `[[System]]`-Links existieren. Läuft **automatisch nach jedem Job** (Ergebnis im Job-Fenster) und taucht unter „Jetzt wichtig“ auf. Regeln in `dashboard/lib/schema.mjs`. |
@@ -140,8 +156,8 @@ Grundsatz: **Struktur, IDs, Prüfungen und Datenverarbeitung macht Code. Das LLM
 | **Cloud-Check-Bibliothek** | `node dashboard/cli.mjs cloud-check list \| run <id\|all> \| show <id>`, Dashboard-Karte „Cloud-Checks“ | Feste Resource-Graph-Abfragen in `cloud-checks/*.kql` (Kopf mit id, title, severity, description, remediation): öffentliche Storage/Key Vault/SQL, HTTPS/TLS, NSG-Admin-Ports aus dem Internet, Purge Protection, AKS-API, dauerhafte Owner auf Subscriptions, Defender-Pläne, öffentliche IPs, AWS-Findings aus Defender for Cloud. Nur lesend über `az graph query`. Ergebnisse als Notiz in `80-Cloud/checks/`, kritische/hohe Treffer unter „Jetzt wichtig“. Neue Checks = neue `.kql`-Datei, der Test prüft das Format. |
 | **Retro-Kennzahlen** | `node dashboard/cli.mjs retro-stats [--days 14] [--json]`, Button „Kennzahlen“ bei den Jobs | Wertet Job-Logs und Vault-Git aus: Läufe, Erfolgs- und Rückgängig-Quote, **Nacharbeit** (vom Job geschriebene Dateien, die danach von Hand geändert wurden), Lint-Fehler, offene Entscheidungen, wiederkehrende Argumente; auffällige Commands mit ⚠. `/cockpit-retro` übernimmt diese Zahlen und formuliert nur die Verbesserungsvorschläge. |
 
-**Tests:** `cd dashboard && npm test`. Es sind 34 Testfälle mit Node-Testrunner, temporärem Vault, Test-Register mit Formeln und Fake-`opencode`/`az`.
-Abgedeckt sind: Diagnose, Git-Umzug aus OneDrive, Firewall-Prüfer, Threat-Model-Prüfung und TM-BOM-Export, MITRE-Abdeckung, Mindeststandard-Index, Cloud-Check-Bibliothek, Retro-Kennzahlen, Vault, Fristen, Tasks, IDs, Schema-Prüfung, Gerüste, IOCs, KQL-Parameter, Widgets, Meldefristen, Register-Lesen, RA-Export (Staging, Append, Sperrdatei, Doppelexport), Extraktion und ein Server-Durchlauf (Token, Host-Schutz, Job mit Git/Diff/Lint/Rückgängig, Nur-Lese-Frage).
+**Tests:** `cd dashboard && npm test`. Es sind 42 Testfälle mit Node-Testrunner, temporärem Vault, Test-Register mit Formeln und Fake-`opencode`/`az`.
+Abgedeckt sind: Token-Messung und Fortsetzen, Suchindex, RA-Map-Reduce mit Cache, Diagnose, Git-Umzug aus OneDrive, Firewall-Prüfer, Threat-Model-Prüfung und TM-BOM-Export, MITRE-Abdeckung, Mindeststandard-Index, Cloud-Check-Bibliothek, Retro-Kennzahlen, Vault, Fristen, Tasks, IDs, Schema-Prüfung, Gerüste, IOCs, KQL-Parameter, Widgets, Meldefristen, Register-Lesen, RA-Export (Staging, Append, Sperrdatei, Doppelexport), Extraktion und ein Server-Durchlauf (Token, Host-Schutz, Job mit Git/Diff/Lint/Rückgängig, Nur-Lese-Frage).
 Die GitHub-Action `.github/workflows/test.yml` führt die Tests bei jedem Push aus (Node 20 und 22).
 
 ---
@@ -152,7 +168,8 @@ Die GitHub-Action `.github/workflows/test.yml` führt die Tests bei jedem Push a
 - **Vor und nach jedem Job** wird `Cockpit/` im Vault committet. Im Job-Fenster gibt es dafür:
   - **Änderungen anzeigen** (Diff)
   - **Rückgängig** (Revert-Commit, die Job-Logs bleiben erhalten)
-  - **Im Terminal fortsetzen** (kopiert `opencode --continue`)
+  - **Fortsetzen** bei abgebrochenen oder fehlgeschlagenen Jobs (Timeout, Abbruch, Fehler): neuer Job in **derselben opencode-Session** (`run --session <id>`), mit Hinweis, was schon geändert wurde, und derselben reservierten ID. Der bisherige Verlauf liegt opencode vor (meist als Cache-Treffer, also günstig) – Erledigtes wird nicht wiederholt. Was der abgebrochene Lauf schon geschrieben hat, ist ohnehin per Snapshot gesichert.
+  - **Im Terminal fortsetzen** (kopiert `opencode --session <id>`, sonst `opencode --continue`)
   - **Job-Log** (`Cockpit/_Logs/jobs/`, Audit-Trail mit Prompt und Ausgabe)
 - **Nicht interaktive Läufe:** Dashboard-Jobs bekommen eine Präambel („keine Rückfragen; offene Entscheidungen am Ende auflisten“).
   Zusätzlich setzt der Runner `OPENCODE_CONFIG=./opencode.dashboard.json`. In dieser Variante wird alles, was sonst `ask` wäre, mit `deny` beantwortet, damit kein Job auf eine Freigabe wartet.
@@ -174,7 +191,11 @@ Anlegen ─► Dateien in input/ ─► Extrahieren ─► Bewerten (LLM) ─►
    Vorlage mit allen Möglichkeiten: `methodik/excel-mapping.example.json`. Es gibt Felder, `$id`, `$today`, feste Werte, Vorlagen, Wertzuordnungen (z. B. `modify` → „Reduzieren“) und Listen.
 3. **Assessment anlegen**: Titel eingeben → „Anlegen“. Das erzeugt `Cockpit/62-Assessments/RA-YYYY-NNN-<name>/` mit `assessment.md` (Scope und Kontext ausfüllen) und `input/`.
 4. **Dateien ablegen** (Explorer → OneDrive-Ordner): PDF, DOCX, XLSX, PPTX, MD, TXT. Gescannte PDFs werden gemeldet (OCR nötig). Bilder bitte mit einer kurzen Beschreibung ergänzen.
-5. **Extrahieren**, dann **Bewerten**. Der Agent `risk-analyst` arbeitet nach ISO/IEC 27005, gleicht mit dem Mindeststandard ab und schreibt `risks.json` und `report.md`. Jede Feststellung ist dabei mit Datei und Fundstelle belegt.
+5. **Extrahieren**, dann **Bewerten**. Bewerten läuft in zwei Stufen, damit lange Dokumente nicht komplett im Kontext landen:
+   - **Map (vor dem LLM-Lauf, automatisch):** Jedes Extrakt wird in Ausschnitte von ca. 5–6k Tokens zerlegt (an Seitengrenzen). Je Ausschnitt fasst ein kurzer, nur lesender Aufruf die **Feststellungen** zusammen: Kontext, Assets, Bedrohungen/Schwachstellen, vorhandene Maßnahmen, Lücken, wörtliche Belege mit Seite. Dokumente unter 6.000 Zeichen gehen im Wortlaut durch. Ergebnis: `_extract/_feststellungen.md`.
+   - **Cache:** Jede Zusammenfassung wird unter dem sha256 von Ausschnitt-Text und Prompt-Version abgelegt (`.cockpit-data/ra-cache/`). Ein erneutes Bewerten oder Nachbessern kostet für unveränderte Dokumente keinen Map-Aufruf; geänderte Dokumente werden nur in den betroffenen Ausschnitten neu zusammengefasst. Bricht der Map-Schritt ab, bleiben fertige Ausschnitte erhalten (Checkpoint).
+   - **Reduce:** Der Agent `risk-analyst` arbeitet mit den Feststellungen, holt Volltext nur gezielt (`node dashboard/cli.mjs ra-chunk RA-… <ausschnitt-id>` oder `rg`), gleicht mit ISO/IEC 27005 und dem Mindeststandard ab und schreibt `risks.json` und `report.md` mit Belegen (Ausschnitt und Seite).
+   - Vorab prüfen, was ansteht: `node dashboard/cli.mjs ra-prepare RA-…` (Ausschnitte, Cache-Stand, geschätzte Tokens). Parallelität über `riskAssessment.mapParallel` (Standard 1, Rate-Limits des Deployments beachten).
 6. **Freigabe & Export**: Risiken anhaken. Die Validierung zeigt Fehler und Warnungen (Score, fehlende Quellen, Owner offen …). Dann **Vorschau** und **Exportieren**.
    - **Staging** (Standard): eine neue Datei mit exakt euren Spalten zum Hineinkopieren. Das Register bleibt unangetastet.
    - **Direkt anhängen**: Vorher wird ein Backup angelegt (`Cockpit/_Logs/excel-backups/`), Formatierung wird aus der Zeile darüber übernommen und Excel-Tabellen werden verlängert.

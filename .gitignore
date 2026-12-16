@@ -9,3 +9,6 @@ opencode.dashboard.json
 methodik/quellen/*
 !methodik/quellen/README.md
 opencode.readonly.json
+
+# Lokale Daten: Token-Protokoll, Suchindex, RA-Map-Cache (enthält Zusammenfassungen interner Dokumente)
+.cockpit-data/
