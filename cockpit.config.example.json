@@ -1,0 +1,46 @@
+{
+  "vaultRoot": "/mnt/c/Users/DEINNAME/OneDrive - Firma/Obsidian/MeinVault",
+  "obsidianVaultName": "MeinVault",
+  "cockpitFolder": "Cockpit",
+  "port": 3000,
+  "runner": {
+    "cmd": "opencode",
+    "args": [
+      "run",
+      "--agent",
+      "{agent}",
+      "{prompt}"
+    ],
+    "env": {
+      "OPENCODE_CONFIG": "./opencode.dashboard.json"
+    },
+    "handoff": "opencode --continue",
+    "timeoutMinutes": 20,
+    "readonlyConfig": "./opencode.readonly.json"
+  },
+  "kql": {
+    "defaultTimespan": "P7D",
+    "workspaceId": "00000000-0000-0000-0000-000000000000",
+    "_hinweis": "workspaceId = customerId des Sentinel-Workspace: az monitor log-analytics workspace list --query \"[].{name:name, id:customerId, rg:resourceGroup}\" -o table",
+    "hunting": {
+      "enabled": false,
+      "_hinweis": "Nur aktivieren, wenn Graph (ThreatHunting.Read.All) erlaubt ist – siehe README"
+    }
+  },
+  "riskAssessment": {
+    "registerPath": "/mnt/c/Users/DEINNAME/OneDrive - Firma/GRC/Risikoregister.xlsx",
+    "mappingPath": "methodik/excel-mapping.json",
+    "defaultMode": "staging"
+  },
+  "repoCacheMinutes": 10,
+  "riskRegister": {
+    "path": "/mnt/c/Users/DEINNAME/OneDrive - Firma/GRC/Risikomanagement.xlsx",
+    "mappingPath": "methodik/register-read.json",
+    "_hinweis": "Führendes Risikoregister (nur lesend). Leer lassen = Datei aus riskAssessment.registerPath verwenden."
+  },
+  "posture": {
+    "enabled": true,
+    "refreshHours": 12,
+    "_hinweis": "Defender for Cloud über az graph query (Erweiterung resource-graph); Snapshots in Cockpit/80-Cloud/posture/"
+  }
+}

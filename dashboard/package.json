@@ -1,0 +1,17 @@
+{
+  "name": "security-cockpit-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Lokales Web-Dashboard für das Security Cockpit (Obsidian + opencode)",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "yaml": "^2.6.0"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "_hinweis": "Kopieren nach methodik/register-read.json. Rechts stehen die exakten Spaltenköpfe eures Registers; leere Werte = Spalte gibt es nicht. Hilfe: /ra-mapping bzw. Dashboard 'Register prüfen'.",
+  "sheet": "Risikoregister",
+  "headerRow": 1,
+  "scaleMax": 5,
+  "columns": {
+    "id": "Risiko-ID",
+    "title": "Titel",
+    "description": "Risikobeschreibung",
+    "owner": "Risk Owner",
+    "treatment": "Behandlungsoption",
+    "status": "Status",
+    "review_date": "Nächster Review",
+    "source": "Quelle",
+    "system": "",
+    "likelihood": "Eintrittswahrscheinlichkeit",
+    "consequence": "Auswirkung",
+    "score": "Risikowert",
+    "level": "Risikoniveau",
+    "residual_likelihood": "Rest-Eintrittswahrscheinlichkeit",
+    "residual_consequence": "Rest-Auswirkung",
+    "residual_score": "Restrisiko",
+    "residual_level": "Restrisikoniveau"
+  },
+  "valueMaps": {
+    "likelihood": { "sehr gering": 1, "gering": 2, "mittel": 3, "hoch": 4, "sehr hoch": 5 },
+    "consequence": { "unwesentlich": 1, "gering": 2, "mittel": 3, "hoch": 4, "kritisch": 5 }
+  },
+  "levels": [
+    { "max": 4, "label": "niedrig" },
+    { "max": 9, "label": "mittel" },
+    { "max": 16, "label": "hoch" },
+    { "max": 25, "label": "kritisch" }
+  ],
+  "closedStatuses": ["Geschlossen", "Closed", "Erledigt"]
+}

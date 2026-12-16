@@ -1,0 +1,4 @@
+.cockpit-modal textarea { width: 100%; min-height: 80px; font-family: var(--font-monospace); }
+.cockpit-modal .cockpit-answer { max-height: 60vh; overflow: auto; border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 8px 12px; margin-top: 10px; }
+.cockpit-modal .cockpit-status { color: var(--text-muted); font-size: var(--font-ui-small); margin-top: 6px; }
+.cockpit-modal .cockpit-bar { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }

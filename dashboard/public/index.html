@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security Cockpit</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">◆</span> Security Cockpit</div>
+    <div class="search">
+      <input id="search" type="search" placeholder="Vault durchsuchen …  (/)" autocomplete="off">
+      <div id="searchResults" class="search-results" hidden></div>
+    </div>
+    <button id="askBtn" class="ghost" title="Frag den Vault (nur lesend)">Frag den Vault</button>
+    <div class="meta">
+      <span id="clock"></span>
+      <button id="refresh" class="ghost" title="Neu laden">↻</button>
+    </div>
+  </header>
+
+  <section class="now-wrap"><h2>Jetzt wichtig</h2><div id="now" class="now"></div></section>
+  <section class="kpis" id="kpis"></section>
+
+  <section class="widgets-wrap">
+    <div class="bar">
+      <h2>Meine Widgets</h2>
+      <input id="widgetText" placeholder="Neues Widget beschreiben, z. B. „Systeme mit Kritikalität hoch ohne Threat Model“ → Vorschlag">
+      <button id="widgetPropose" class="ghost">Vorschlagen</button>
+    </div>
+    <div id="widgetProposals"></div>
+    <div id="widgets" class="widgets"></div>
+  </section>
+
+  <main class="grid">
+    <section class="card" id="captureCard">
+      <h2>Quick Capture</h2>
+      <textarea id="captureText" rows="3" placeholder="Idee, To-do, Beobachtung … landet in 00-Inbox  (Strg+Enter)"></textarea>
+      <div class="row">
+        <select id="captureKind">
+          <option value="note">Notiz</option>
+          <option value="idea">Idee</option>
+          <option value="task">Task</option>
+          <option value="risk">Risiko-Hinweis</option>
+          <option value="incident">Incident-Hinweis</option>
+          <option value="kql">KQL-Wunsch</option>
+        </select>
+        <button id="captureBtn">Erfassen</button>
+        <button class="ghost" data-run="triage">Inbox triagieren</button>
+      </div>
+      <div id="captureMsg" class="hint"></div>
+    </section>
+
+    <section class="card" id="deadlinesCard">
+      <h2>Fristen <button class="mini ghost" data-run="daily">Tagesnotiz</button></h2>
+      <div id="deadlines"></div>
+    </section>
+
+    <section class="card" id="actionsCard">
+      <h2>Aktionen (opencode)</h2>
+      <div class="row">
+        <select id="cmdSelect"></select>
+      </div>
+      <div id="cmdDesc" class="hint"></div>
+      <textarea id="cmdArgs" rows="2" placeholder="Argumente, z. B. INC-2026-001 oder Beschreibung …"></textarea>
+      <div class="row"><button id="cmdRun">Starten</button></div>
+      <h3>Jobs</h3>
+      <div id="jobs" class="list"></div>
+    </section>
+
+    <section class="card wide" id="raCard">
+      <h2>Risk Assessments · ISO/IEC 27005
+        <button class="mini ghost" id="raSources" title="ISO 27005 + Mindeststandard aus methodik/quellen extrahieren">Quellen extrahieren</button>
+        <button class="mini ghost" id="raInspect" title="Spalten des Excel-Registers anzeigen">Register prüfen</button>
+      </h2>
+      <div class="row">
+        <input id="raTitle" placeholder="Neues Assessment: Titel, z. B. „Kundenportal Relaunch“">
+        <button id="raCreate">Anlegen</button>
+      </div>
+      <div id="raMsg" class="hint"></div>
+      <div id="assessments" class="table-wrap"></div>
+    </section>
+
+    <section class="card" id="systemsCard">
+      <h2>Systeme <button class="mini ghost" data-prefill="system-new">+ neu</button></h2>
+      <input id="sysFilter" type="search" placeholder="Filter …">
+      <div id="systems" class="list"></div>
+    </section>
+
+    <section class="card" id="exceptionsCard">
+      <h2>Ausnahmen <button class="mini ghost" data-prefill="exception-new">+ beantragen</button></h2>
+      <div id="exceptions" class="list"></div>
+    </section>
+
+    <section class="card" id="incidentsCard">
+      <h2>Incidents <button class="mini ghost" data-prefill="incident-new">+ neu</button></h2>
+      <div id="incidents" class="list"></div>
+    </section>
+
+    <section class="card" id="risksCard">
+      <h2>Risiken · ISO/IEC 27005 <button class="mini ghost" data-run="risk-review">Review</button></h2>
+      <div id="riskSource" class="bar"></div>
+      <div id="riskHygiene" class="chips"></div>
+      <div class="risk-wrap">
+        <div id="heatmap" class="heatmap" aria-label="Risiko-Heatmap"></div>
+        <div id="riskList" class="list"></div>
+      </div>
+    </section>
+
+    <section class="card" id="reposCard">
+      <h2>GitHub <button class="mini ghost" id="reposRefresh">↻</button></h2>
+      <div id="repos" class="list"><div class="hint">lädt …</div></div>
+    </section>
+
+    <section class="card" id="postureCard">
+      <h2>Cloud-Posture · Defender for Cloud <button class="mini ghost" id="postureRefresh" title="az graph query">↻</button> <button class="mini ghost" data-prefill="report-monthly">Monatsbericht</button></h2>
+      <div id="posture"></div>
+    </section>
+
+    <section class="card wide" id="kqlCard">
+      <h2>KQL-Library <button class="mini ghost" id="kqlTables" title="Prüft per Usage-Tabelle, welche Tabellen im Workspace Daten haben">Tabellen prüfen</button> <button class="mini ghost" data-prefill="kql-new">+ neu</button></h2>
+      <div id="kqlTablesMsg" class="hint"></div>
+      <input id="kqlFilter" type="search" placeholder="Filter: Titel, Tabelle, MITRE, Produkt …">
+      <div id="kql" class="table-wrap"></div>
+    </section>
+
+    <section class="card" id="tmCard">
+      <h2>Threat Models <button class="mini ghost" data-prefill="threatmodel">+ neu</button> <button class="mini ghost" data-prefill="tm-import">Import</button></h2>
+      <div id="threatModels" class="list"></div>
+    </section>
+
+    <section class="card" id="inboxCard">
+      <h2>Inbox</h2>
+      <div id="inbox" class="list"></div>
+    </section>
+
+    <section class="card" id="recentCard">
+      <h2>Zuletzt geändert</h2>
+      <div id="recent" class="list"></div>
+    </section>
+  </main>
+
+  <aside id="drawer" class="drawer" hidden>
+    <div class="drawer-head">
+      <strong id="drawerTitle"></strong>
+      <span class="spacer"></span>
+      <a id="drawerObsidian" class="btn ghost" href="#" hidden>In Obsidian öffnen</a>
+      <button id="drawerClose" class="ghost">✕</button>
+    </div>
+    <div id="drawerBody" class="drawer-body"></div>
+  </aside>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

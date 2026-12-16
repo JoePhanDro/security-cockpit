@@ -1,0 +1,25 @@
+# Aktive Cockpit-Widgets – deklarativ, kein Code. Schema: methodik/widgets.md
+widgets:
+  - id: ausnahmen-60-tage
+    title: Ausnahmen, die in 60 Tagen ablaufen
+    type: table
+    source: notes
+    filter:
+      - { field: type, op: eq, value: exception }
+      - { field: status, op: nin, value: [abgelehnt, expired, revoked] }
+      - { field: valid_until, op: within_days, value: 60 }
+    columns: [title, valid_until, owner]
+    sort: valid_until
+    limit: 10
+  - id: restrisiko-verteilung
+    title: Restrisiko nach Niveau (Register)
+    type: bars
+    source: register
+    groupBy: residual_level
+  - id: risiken-ohne-owner
+    title: Register-Risiken ohne Owner
+    type: list
+    source: register
+    filter:
+      - { field: owner, op: missing }
+    columns: [id, title]

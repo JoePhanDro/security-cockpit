@@ -1,0 +1,11 @@
+node_modules/
+cockpit.config.json
+opencode.json
+vault
+.opencode/agent
+.opencode/command
+opencode.dashboard.json
+.cockpit-token
+methodik/quellen/*
+!methodik/quellen/README.md
+opencode.readonly.json

@@ -1,0 +1,31 @@
+{
+  "_hinweis": "Kopieren nach methodik/excel-mapping.json und an das Register anpassen. Spaltennamen = exakte Kopfzeilen im Excel. Hilfe: /ra-mapping",
+  "sheet": "Risikoregister",
+  "headerRow": 1,
+  "idColumn": "Risiko-ID",
+  "id": { "generate": true, "pattern": "^R-(\\d+)$", "format": "R-{n:03d}" },
+  "sourceRefColumn": "Quelle",
+  "copyStyleFromRowAbove": true,
+  "dateFormat": "DD.MM.YYYY",
+  "columns": {
+    "Risiko-ID": "$id",
+    "Titel": "title",
+    "Risikobeschreibung": "scenario",
+    "Asset": "asset",
+    "Bedrohung": "threat",
+    "Schwachstelle": "vulnerability",
+    "Schutzziele": { "field": "cia", "join": ", " },
+    "Bestehende Maßnahmen": { "field": "existing_controls", "join": "\n" },
+    "Eintrittswahrscheinlichkeit": "likelihood",
+    "Auswirkung": "consequence",
+    "Risikowert": "score",
+    "Risikoniveau": "level",
+    "Behandlungsoption": { "field": "treatment", "map": { "modify": "Reduzieren", "retain": "Akzeptieren", "avoid": "Vermeiden", "share": "Übertragen" } },
+    "Maßnahmen": { "field": "measures", "item": "- {text} ({annex_a}, {ms_ref})", "join": "\n" },
+    "Restrisiko": "residual_score",
+    "Risk Owner": { "field": "owner", "default": "offen" },
+    "Quelle": { "template": "{assessment_id}/{key}" },
+    "Erfasst am": "$today",
+    "Status": { "value": "Neu" }
+  }
+}

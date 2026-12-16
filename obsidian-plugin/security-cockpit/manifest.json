@@ -1,0 +1,9 @@
+{
+  "id": "security-cockpit",
+  "name": "Security Cockpit",
+  "version": "0.1.0",
+  "minAppVersion": "1.4.0",
+  "description": "Kontextaktionen für das lokale Security Cockpit (Frag den Vault, opencode-Commands auf die aktuelle Notiz, Quick Capture).",
+  "author": "local",
+  "isDesktopOnly": true
+}

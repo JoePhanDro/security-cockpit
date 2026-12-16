@@ -1,0 +1,14 @@
+---
+description: Security-Anforderungen für ein Projekt/System aus dem Mindeststandard ableiten (Checkliste + Gate-Kriterien)
+agent: architect-reviewer
+---
+Projekt/System: **$ARGUMENTS**
+
+1. Kontext sammeln: Projektnotizen in `20-Projekte/`, System-Steckbrief(e) in `15-Systeme/`, Schutzbedarf, Datenklassen,
+   Hosting. Fehlt der Schutzbedarf, als Annahme kennzeichnen.
+2. Mindeststandard (`methodik/quellen/_text/`) gezielt durchgehen und **nur zutreffende** Anforderungen übernehmen –
+   jeweils mit Original-Referenz, Kurzfassung und Begründung „gilt weil …“ (z. B. Internetexposition, personenbezogene Daten, Cloud).
+3. Datei `vault/Cockpit/20-Projekte/<projekt>/anforderungen.md` nach `_Templates/requirements.md` erstellen bzw. ergänzen
+   (bestehende Status-Werte nie zurücksetzen).
+4. Bestehende Ausnahmen (`57-Ausnahmen/`) für dieses System als Status „Ausnahme [[EX-…]]“ eintragen.
+5. Zusammenfassung: Anzahl Anforderungen, davon „muss“, offene Punkte, empfohlene nächste Schritte (Threat Model, Review).
