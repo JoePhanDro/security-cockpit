@@ -30,10 +30,12 @@ Voraussetzungen: Node ≥ 18, Python 3 mit `openpyxl`, git, curl, opencode.
 Optional: `gh`, `az`, `aws`, `jq`, `pdftotext` (poppler-utils), `pandoc`.
 
 ```bash
-cd ~ && unzip security-cockpit.zip && cd security-cockpit
+cd ~ && git clone https://github.com/JoePhanDro/security-cockpit.git && cd security-cockpit
 pip install --user openpyxl pypdf          # Excel + PDF-Fallback
 sudo apt install poppler-utils pandoc      # optional, bessere PDF-/Word-Extraktion
 ./scripts/setup.sh                         # 1. Lauf legt cockpit.config.json an → ausfüllen → erneut starten
+./scripts/vault-git-init.sh                # Vault versionieren, Git-Ordner außerhalb von OneDrive
+node dashboard/cli.mjs doctor              # alles prüfen – Abhilfen stehen jeweils dabei
 ```
 
 Die wichtigsten Felder in `cockpit.config.json`:
@@ -128,6 +130,7 @@ Grundsatz: **Struktur, IDs, Prüfungen und Datenverarbeitung macht Code. Das LLM
 
 | Baustein | Aufruf | Wirkung |
 |---|---|---|
+| **Diagnose** | `node dashboard/cli.mjs doctor [--quick] [--json]`, Button „Diagnose“ im Dashboard | Prüft Node, Konfiguration, Vault (beschreibbar), Git (Ort des Git-Ordners, `fsck`), opencode und dessen Konfigurationen, Python-Module, Register (Pfad, Excel-Sperre, Mapping), lokale Quellen, Mindeststandard-Index, `az` (Anmeldung, Resource Graph, KQL auf dem Workspace), `aws`, `gh`, Port und Token-Rechte – jeweils mit konkreter Abhilfe. `--quick` lässt Cloud-Aufrufe weg und läuft automatisch bei `./scripts/start.sh`. |
 | **Notiz-Gerüste** | `node dashboard/cli.mjs new <typ> --title "…" [--id …] [--set feld=wert]` | Vorlage, ID, Dateiname und Frontmatter kommen vom Code. Die Commands nutzen das verpflichtend. |
 | **Schema-Prüfung** | `node dashboard/cli.mjs lint [datei …]` | Prüft Pflichtfelder je `type`, Datumsformate, zulässige Werte, Wertebereiche, Muster (MITRE, Subscription-/Account-IDs), doppelte IDs und ob `[[System]]`-Links existieren. Läuft **automatisch nach jedem Job** (Ergebnis im Job-Fenster) und taucht unter „Jetzt wichtig“ auf. Regeln in `dashboard/lib/schema.mjs`. |
 | **Firewall-Prüfer** | `node dashboard/cli.mjs fw-lint <change.md\|regeln.csv> [--write] [--json]`, Dashboard-Karte „Changes · Firewall“ | Prüft Regeltabellen gegen `methodik/firewall-policy.json` (FW001–FW012): Any-Dienst und Any-Ziel, Admin-Zugänge (RDP/SSH/SMB/WinRM …) aus dem Internet, zu große interne/externe Netze, unsichere Protokolle (Telnet, FTP, HTTP, SNMPv2, LDAP ohne TLS, Redis …), breite Portbereiche, fehlende/abgelaufene/unbefristete Laufzeit, Owner, Begründung, Dubletten und Syntaxfehler. Ergebnis **ok / mit Auflagen / blockiert**. `--write` schreibt den Abschnitt „Prüfung (automatisch)“ in die Notiz und ersetzt ihn bei jedem Lauf. „Regeln prüfen“ prüft eingefügte Regeln, ohne etwas zu speichern. `/fw-change` nutzt die Prüfung verpflichtend und schreibt nur Rückfragen und den ServiceNow-Text. |
@@ -137,8 +140,8 @@ Grundsatz: **Struktur, IDs, Prüfungen und Datenverarbeitung macht Code. Das LLM
 | **Cloud-Check-Bibliothek** | `node dashboard/cli.mjs cloud-check list \| run <id\|all> \| show <id>`, Dashboard-Karte „Cloud-Checks“ | Feste Resource-Graph-Abfragen in `cloud-checks/*.kql` (Kopf mit id, title, severity, description, remediation): öffentliche Storage/Key Vault/SQL, HTTPS/TLS, NSG-Admin-Ports aus dem Internet, Purge Protection, AKS-API, dauerhafte Owner auf Subscriptions, Defender-Pläne, öffentliche IPs, AWS-Findings aus Defender for Cloud. Nur lesend über `az graph query`. Ergebnisse als Notiz in `80-Cloud/checks/`, kritische/hohe Treffer unter „Jetzt wichtig“. Neue Checks = neue `.kql`-Datei, der Test prüft das Format. |
 | **Retro-Kennzahlen** | `node dashboard/cli.mjs retro-stats [--days 14] [--json]`, Button „Kennzahlen“ bei den Jobs | Wertet Job-Logs und Vault-Git aus: Läufe, Erfolgs- und Rückgängig-Quote, **Nacharbeit** (vom Job geschriebene Dateien, die danach von Hand geändert wurden), Lint-Fehler, offene Entscheidungen, wiederkehrende Argumente; auffällige Commands mit ⚠. `/cockpit-retro` übernimmt diese Zahlen und formuliert nur die Verbesserungsvorschläge. |
 
-**Tests:** `cd dashboard && npm test`. Es sind 29 Testfälle mit Node-Testrunner, temporärem Vault, Test-Register mit Formeln und Fake-`opencode`/`az`.
-Abgedeckt sind: Firewall-Prüfer, Threat-Model-Prüfung und TM-BOM-Export, MITRE-Abdeckung, Mindeststandard-Index, Cloud-Check-Bibliothek, Retro-Kennzahlen, Vault, Fristen, Tasks, IDs, Schema-Prüfung, Gerüste, IOCs, KQL-Parameter, Widgets, Meldefristen, Register-Lesen, RA-Export (Staging, Append, Sperrdatei, Doppelexport), Extraktion und ein Server-Durchlauf (Token, Host-Schutz, Job mit Git/Diff/Lint/Rückgängig, Nur-Lese-Frage).
+**Tests:** `cd dashboard && npm test`. Es sind 34 Testfälle mit Node-Testrunner, temporärem Vault, Test-Register mit Formeln und Fake-`opencode`/`az`.
+Abgedeckt sind: Diagnose, Git-Umzug aus OneDrive, Firewall-Prüfer, Threat-Model-Prüfung und TM-BOM-Export, MITRE-Abdeckung, Mindeststandard-Index, Cloud-Check-Bibliothek, Retro-Kennzahlen, Vault, Fristen, Tasks, IDs, Schema-Prüfung, Gerüste, IOCs, KQL-Parameter, Widgets, Meldefristen, Register-Lesen, RA-Export (Staging, Append, Sperrdatei, Doppelexport), Extraktion und ein Server-Durchlauf (Token, Host-Schutz, Job mit Git/Diff/Lint/Rückgängig, Nur-Lese-Frage).
 Die GitHub-Action `.github/workflows/test.yml` führt die Tests bei jedem Push aus (Node 20 und 22).
 
 ---
@@ -154,7 +157,7 @@ Die GitHub-Action `.github/workflows/test.yml` führt die Tests bei jedem Push a
 - **Nicht interaktive Läufe:** Dashboard-Jobs bekommen eine Präambel („keine Rückfragen; offene Entscheidungen am Ende auflisten“).
   Zusätzlich setzt der Runner `OPENCODE_CONFIG=./opencode.dashboard.json`. In dieser Variante wird alles, was sonst `ask` wäre, mit `deny` beantwortet, damit kein Job auf eine Freigabe wartet.
   **Bitte einmal prüfen**, wie deine opencode-Version `OPENCODE_CONFIG` mit der Projekt-`opencode.json` zusammenführt. Ein Test-Job mit einer nicht erlaubten Aktion sollte sofort abgelehnt werden und nicht hängen bleiben.
-- Git im OneDrive-Ordner: Bei Nutzung auf **einem** Gerät ist das unkritisch. Wird derselbe Vault auf mehreren Geräten gleichzeitig benutzt, kann der Sync `.git` beschädigen. Dann `.git` per `git init --separate-git-dir ~/vault-git` außerhalb von OneDrive halten.
+- Git im OneDrive-Ordner: Ein `.git`-Verzeichnis, das OneDrive synchronisiert, kann bei Sync-Konflikten beschädigt werden. `./scripts/vault-git-init.sh` legt den Git-Ordner deshalb unter `~/.cockpit/vault-git` in der WSL ab; im Vault liegt nur eine Verweis-Datei `.git`. Ein bestehendes `.git` wird kopiert, geprüft (`git fsck`, gleicher HEAD) und das Original nur umbenannt. Auf einem zweiten Rechner zeigt der Verweis ins Leere – dort `./scripts/vault-git-init.sh --neu`. Die Historie liegt dann nur lokal; Sicherung per `git bundle`.
 - Einschränkung: Die Job-Liste lebt im Speicher. Nach einem Neustart sind nur noch die Job-Logs im Vault da, Diff und Rückgängig dann über `git -C vault log`.
 
 ---

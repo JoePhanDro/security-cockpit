@@ -4,4 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export COCKPIT_OPEN="${COCKPIT_OPEN:-1}"
+# Schnelle Diagnose ohne Cloud-Aufrufe; Fehler anzeigen, aber trotzdem starten
+if ! node dashboard/cli.mjs doctor --quick > /tmp/cockpit-doctor.txt 2>&1; then
+  grep -E "✘|→" /tmp/cockpit-doctor.txt || true
+  echo "(vollständig: node dashboard/cli.mjs doctor)"; echo
+fi
 exec node dashboard/server.mjs

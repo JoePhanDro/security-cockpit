@@ -19,6 +19,7 @@ import { incidentIocs, writeIocs } from "./lib/incidents.mjs";
 import { parseThreatModel, checkThreatModel, toTmBom, mitreCoverage } from "./lib/threatmodel.mjs";
 import { CloudChecks } from "./lib/cloudchecks.mjs";
 import { retroStats } from "./lib/retro.mjs";
+import { diagnose } from "./lib/doctor.mjs";
 import { loadPolicy, parseRules, lintRules, toMarkdown as fwMarkdown, writeIntoNote as fwWrite } from "./lib/firewall.mjs";
 
 const config = loadConfig();
@@ -130,6 +131,13 @@ route("GET", /^\/api\/mitre-coverage$/, () => {
   const notes = vault.scan();
   const models = notes.filter((n) => n.type === "threatmodel").map((n) => ({ path: n.path, ...parseThreatModel(vault.read(n.path)) }));
   return mitreCoverage(models, notes.filter((n) => n.type === "kql"));
+});
+
+// --- Diagnose (Port-Prüfung entfällt sinngemäß: der Server belegt ihn selbst)
+route("GET", /^\/api\/doctor$/, async (req, url) => {
+  const r = await diagnose(config, { quick: url.searchParams.get("quick") === "1" });
+  r.checks = r.checks.filter((c) => !c.name.startsWith("Port "));
+  return r;
 });
 
 // --- Retro-Kennzahlen

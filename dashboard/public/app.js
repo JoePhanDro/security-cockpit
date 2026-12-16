@@ -754,6 +754,24 @@ async function openCloudCheck(id) {
 }
 
 
+
+// ---------- Diagnose ----------
+async function openDoctor(full = false) {
+  openDrawer("Diagnose", notice(full ? "Prüfe inkl. az-Anmeldung, Resource Graph und Sentinel … (bis ~1 Minute)" : "Prüfe …"));
+  let r;
+  try { r = await api(`/api/doctor${full ? "" : "?quick=1"}`); } catch (e) { return openDrawer("Diagnose", notice(e.message, "err")); }
+  const cls = { ok: "ok", warn: "warn", fail: "crit", skip: "" };
+  const label = { ok: "ok", warn: "Hinweis", fail: "Fehler", skip: "–" };
+  const groups = [...new Set(r.checks.map((c) => c.group))];
+  openDrawer("Diagnose", [
+    notice(`${r.summary.ok} ok · ${r.summary.warn} Hinweise · ${r.summary.fail} Fehler${full ? "" : " · Cloud-Anmeldung nicht geprüft"}`, r.summary.fail ? "err" : r.summary.warn ? "" : "ok"),
+    ...groups.map((g) => h("div", {}, h("h4", {}, g), ...r.checks.filter((c) => c.group === g).map((c) =>
+      h("div", { class: "item static" }, h("span", { class: `chip ${cls[c.status]}` }, label[c.status]), h("span", { class: "t" }, h("b", {}, c.name), c.detail ? ` – ${c.detail}` : "",
+        c.fix && c.status !== "ok" ? h("div", { class: "kv mono" }, `→ ${c.fix}`) : null))))),
+    full ? null : h("div", { class: "bar" }, h("button", { onclick: () => openDoctor(true) }, "Vollständig prüfen (az, Sentinel, gh)")),
+  ]);
+}
+
 // ---------- Retro-Kennzahlen ----------
 async function openRetro() {
   let s;
@@ -1116,6 +1134,7 @@ function bind() {
   $("#mitreBtn").onclick = openMitre;
   $("#msBtn").onclick = openMs;
   $("#retroBtn").onclick = openRetro;
+  $("#doctorBtn").onclick = () => openDoctor(false);
   $("#ccRunAll").onclick = (e) => runCloudCheck("all", e.target);
   $("#widgetPropose").onclick = proposeWidget;
   $("#widgetText").addEventListener("keydown", (e) => { if (e.key === "Enter") proposeWidget(); });

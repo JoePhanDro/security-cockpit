@@ -13,6 +13,7 @@
 //   node dashboard/cli.mjs fw-lint <change.md|regeln.csv|-> [--json] [--write] [--policy datei]   (Firewall-Regeln prüfen)
 //   node dashboard/cli.mjs tm-check <TM.md> [--json] · tm-export <TM.md> [--out f] [--force] · mitre-coverage [--json]
 //   node dashboard/cli.mjs ms-index [--inspect] · ms-find <text|ID> · ms-check · ms-coverage [--json]   (Mindeststandard)
+//   node dashboard/cli.mjs doctor [--quick] [--json]                        (Umgebungsdiagnose mit Abhilfen)
 //   node dashboard/cli.mjs retro-stats [--days 14] [--json]                (Kennzahlen aus Job-Logs + Git)
 //   node dashboard/cli.mjs cloud-check list | run <id|all> | show <id>   (feste Resource-Graph-Checks, nur lesend)
 //   node dashboard/cli.mjs new <typ> --title "…" [--id ID] [--name kurz] [--set feld=wert …]   (Notiz-Gerüst aus Vorlage)
@@ -23,6 +24,15 @@ import { KqlEngine, extractQuery, applyParams, toMarkdown } from "./lib/kql.mjs"
 
 const argv = process.argv.slice(2);
 const cmd = argv.shift();
+if (cmd === "doctor") {
+  // Diagnose muss auch ohne gültige Konfiguration laufen
+  const { diagnose, toText } = await import("./lib/doctor.mjs");
+  let cfg = null, configError = null;
+  try { cfg = loadConfig(); } catch (e) { configError = e.message; }
+  const r = await diagnose(cfg, { quick: argv.includes("--quick"), configError });
+  console.log(argv.includes("--json") ? JSON.stringify(r, null, 2) : toText(r));
+  process.exit(r.ok ? 0 : 1);
+}
 const config = loadConfig();
 
 function opt(name) {

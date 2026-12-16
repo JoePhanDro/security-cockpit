@@ -64,8 +64,9 @@ echo "== Dashboard"
 
 echo
 echo "Fertig. Nächste Schritte:"
-echo "  1) Vault versionieren (empfohlen):   git -C \"$VAULT_ROOT\" init  (bzw. Obsidian-Git-Plugin)"
+echo "  1) Vault versionieren (empfohlen):   ./scripts/vault-git-init.sh   (Git-Ordner außerhalb von OneDrive)"
 echo "  2) GitHub:                           gh auth login   (Token für Enterprise-SSO autorisieren)"
 echo "  3) Quellen ablegen:                  ISO 27005 + Mindeststandard nach methodik/quellen/ (siehe README dort)"
 echo "  4) Dashboard starten:                ./scripts/start.sh   (öffnet den Browser mit Zugriffstoken)"
-echo "  5) Optional Erinnerungen per cron:   crontab -e  →  0 8-17 * * 1-5 $ROOT/scripts/notify-deadlines.sh"
+echo "  5) Umgebung prüfen:                 node dashboard/cli.mjs doctor"
+echo "  6) Optional Erinnerungen per cron:   crontab -e  →  0 8-17 * * 1-5 $ROOT/scripts/notify-deadlines.sh"
