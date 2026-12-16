@@ -15,6 +15,7 @@ import { Posture } from "./lib/posture.mjs";
 import { Widgets } from "./lib/widgets.mjs";
 import { lintVault } from "./lib/schema.mjs";
 import { incidentIocs, writeIocs } from "./lib/incidents.mjs";
+import { loadPolicy, parseRules, lintRules, toMarkdown as fwMarkdown, writeIntoNote as fwWrite } from "./lib/firewall.mjs";
 
 const config = loadConfig();
 const vault = new Vault(config);
@@ -104,6 +105,28 @@ route("POST", /^\/api\/widgets\/propose$/, async (req) => {
 });
 route("GET", /^\/api\/incidents\/iocs$/, (req, url) => incidentIocs(vault, url.searchParams.get("path") || "", { includePrivate: !!url.searchParams.get("private") }));
 route("POST", /^\/api\/incidents\/iocs$/, async (req) => { const { path: rel, values } = await readBody(req); return writeIocs(vault, String(rel || ""), values); });
+// --- Firewall-Prüfer (deterministisch)
+const changePath = (rel) => { if (!/^50-Changes\/[^/]+\.md$/.test(String(rel || ""))) throw Object.assign(new Error("Nur Notizen aus 50-Changes/"), { status: 400 }); return String(rel); };
+route("GET", /^\/api\/changes$/, () => vault.scan().filter((n) => n.type === "change").map((n) => {
+  let check = null;
+  try { const r = lintRules(parseRules(vault.read(n.path)), loadPolicy()); check = { verdict: r.verdict, counts: r.counts, rules: r.rules }; } catch (e) { check = { error: e.message }; }
+  return { path: n.path, title: n.title, kind: n.fm.kind, status: n.fm.status, ticket: n.fm.ticket, due: n.fm.due, check };
+}));
+route("GET", /^\/api\/changes\/fw-lint$/, (req, url) => { const rel = changePath(url.searchParams.get("path")); const rules = parseRules(vault.read(rel)); return { path: rel, parsed: rules, ...lintRules(rules, loadPolicy()) }; });
+route("POST", /^\/api\/changes\/fw-lint$/, async (req) => {
+  const { path: rel, text } = await readBody(req);
+  if (rel) {
+    const p = changePath(rel);
+    const full = vault.resolve(p);
+    const content = fs.readFileSync(full, "utf8");
+    const r = lintRules(parseRules(content), loadPolicy());
+    fs.writeFileSync(full, fwWrite(content, fwMarkdown(r)));
+    vault.cache = null;
+    return { written: p, ...r };
+  }
+  const rules = parseRules(String(text || ""));
+  return { parsed: rules, ...lintRules(rules, loadPolicy()) };
+});
 route("GET", /^\/api\/lint$/, () => lintVault(vault.scan(true)));
 route("GET", /^\/api\/register$/, (req, url) => register.get(!!url.searchParams.get("refresh")));
 route("POST", /^\/api\/task\/toggle$/, async (req) => {

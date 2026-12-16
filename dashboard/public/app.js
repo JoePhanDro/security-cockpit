@@ -303,6 +303,7 @@ function render() {
   renderKql(o.kql);
   renderAssessments(o.assessments || []);
   if (typeof renderPhaseB === "function") renderPhaseB(o);
+  loadChanges();
   if (typeof renderPosture === "function") renderPosture(o.posture);
   if (typeof renderWidgets === "function") renderWidgets();
   renderSimple("#threatModels", o.threatModels, (t) => noteItem(t.path, t.system || t.title, [h("span", { class: "s" }, `${t.status || ""} v${t.version ?? "?"}`)]), "Noch keine Threat Models");
@@ -593,6 +594,56 @@ async function openIocs(rel, includePrivate = false) {
       h("span", { class: "t" }, s.title), h("span", { class: "s" }, s.matchedTypes.join(", ")),
       h("button", { class: "mini", disabled: !s.complete || null, title: s.complete ? "mit befüllten Parametern öffnen" : "kein passender let-Parameter", onclick: () => openKql(s.path, s.overrides) }, "ausführen")))) : notice("Keine Query in der Library passt zu diesen IOC-Typen – ggf. /kql-new"),
   ], { obsidian: obsidianUrl(rel) });
+}
+
+
+// ---------- Firewall-Prüfer ----------
+const VERDICT_CLS = { blockiert: "crit", "mit Auflagen": "warn", ok: "ok", "keine Regeln": "" };
+
+async function loadChanges() {
+  let list;
+  try { list = await api("/api/changes"); } catch (e) { return $("#changes")?.replaceChildren(notice(e.message, "err")); }
+  renderSimple("#changes", list, (c) => h("div", { class: "item", onclick: () => openFwCheck(c.path) },
+    h("span", { class: "t" }, c.title),
+    h("span", { class: "s" }, c.status || ""),
+    c.check?.error ? h("span", { class: "chip warn" }, "Fehler") : c.check?.rules ? h("span", { class: `chip ${VERDICT_CLS[c.check.verdict]}` }, `${c.check.verdict} · ${c.check.rules} R`) : h("span", { class: "chip" }, "keine Regeltabelle")),
+    "Noch keine Changes – „+ neu“ (/fw-change)");
+}
+
+function fwResult(r) {
+  const sev = ["kritisch", "hoch", "mittel", "niedrig", "info"];
+  return [
+    h("div", { class: "bar" }, h("span", { class: `chip ${VERDICT_CLS[r.verdict]}` }, `Ergebnis: ${r.verdict}`), h("span", { class: "kv" }, `${r.rules} Regel(n) · ` + sev.filter((s) => r.counts[s]).map((s) => `${r.counts[s]} ${s}`).join(" · "))),
+    r.parsed?.length ? h("details", {}, h("summary", { class: "kv" }, "Erkannte Regeln"), h("div", { class: "table-wrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["#", "Quelle", "Ziel", "Dienst", "Laufzeit", "Owner"].map((t) => h("th", {}, t)))),
+      h("tbody", {}, r.parsed.map((x) => h("tr", {}, [x.id, x.source, x.destination, x.service, x.expiry, x.owner].map((v) => h("td", { class: "mono" }, v ?? "")))))))) : null,
+    r.findings.length ? h("div", { class: "table-wrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["Regel", "Prüfung", "Schwere", "Befund", "Empfehlung"].map((t) => h("th", {}, t)))),
+      h("tbody", {}, r.findings.map((f) => h("tr", {}, h("td", {}, f.rule), h("td", { class: "mono" }, f.check), h("td", {}, h("span", { class: `pill lvl-${f.severity === "info" ? "niedrig" : f.severity}` }, f.severity)), h("td", {}, f.msg), h("td", { class: "hint" }, f.fix)))))) : notice("Keine Befunde", "ok"),
+  ];
+}
+
+async function openFwCheck(rel) {
+  let r;
+  try { r = await api(`/api/changes/fw-lint?path=${encodeURIComponent(rel)}`); } catch (e) { return openDrawer(rel, notice(e.message, "err")); }
+  const msg = h("div");
+  openDrawer(`Firewall-Prüfung – ${rel.split("/").pop()}`, [
+    notice("Deterministische Prüfung gegen methodik/firewall-policy.json – Any-Regeln, Admin-Zugänge aus dem Internet, Netzgrößen, unsichere Protokolle, Portbereiche, Laufzeit, Owner, Begründung, Dubletten."),
+    !r.rules ? notice("Keine Regeltabelle gefunden. Erwartet wird eine Tabelle mit den Spalten Quelle | Ziel | Port/Proto | … (Vorlage change.md).", "err") : null,
+    ...fwResult(r),
+    h("div", { class: "bar" },
+      h("button", { onclick: async () => { try { await post("/api/changes/fw-lint", { path: rel }); msg.replaceChildren(notice("Abschnitt „Prüfung (automatisch)“ in die Notiz geschrieben", "ok")); loadChanges(); } catch (e) { msg.replaceChildren(notice(e.message, "err")); } } }, "Prüfung in Notiz schreiben"),
+      h("button", { class: "ghost", onclick: () => runCommand("fw-change", `"vault/${state.config.cockpitFolder}/${rel}" Rückfragen und ServiceNow-Text auf Basis der automatischen Prüfung ergänzen`) }, "Ticket-Text erstellen (/fw-change)"), msg),
+  ], { obsidian: obsidianUrl(rel) });
+}
+
+function openFwPaste() {
+  const ta = h("textarea", { rows: 8, placeholder: "Regeln als Markdown-Tabelle oder CSV (Semikolon) einfügen, Kopfzeile z. B.:\nQuelle;Ziel;Port/Proto;Begründung;Laufzeit;Owner\n10.1.2.0/24;10.9.0.5;443/tcp;Zugriff Fachanwendung auf API;2027-06-30;Team X" });
+  const out = h("div");
+  const run = h("button", {}, "Prüfen");
+  run.onclick = async () => { try { out.replaceChildren(...fwResult(await post("/api/changes/fw-lint", { text: ta.value }))); } catch (e) { out.replaceChildren(notice(e.message, "err")); } };
+  openDrawer("Firewall-Regeln prüfen (ohne Notiz)", [notice("Nichts wird gespeichert – reine Prüfung."), ta, h("div", { class: "bar" }, run), out]);
+  ta.focus();
 }
 
 // ---------- Commands & Jobs ----------
@@ -939,6 +990,7 @@ function bind() {
   $("#reposRefresh").onclick = () => loadRepos(true);
   $("#raCreate").onclick = raCreate;
   $("#askBtn").onclick = () => openAsk();
+  $("#fwPaste").onclick = openFwPaste;
   $("#widgetPropose").onclick = proposeWidget;
   $("#widgetText").addEventListener("keydown", (e) => { if (e.key === "Enter") proposeWidget(); });
   $("#postureRefresh").onclick = async (e) => {

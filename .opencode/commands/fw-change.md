@@ -10,9 +10,12 @@ und alle Fehler (✘) beheben.
 
 Firewall-Anforderung: **$ARGUMENTS**
 
-1. In strukturierte Regeln zerlegen: Quelle | Ziel | Port/Protokoll | Richtung | Begründung | Laufzeit | Owner.
-2. Prüfen gegen Standards in `vault/Cockpit/90-Kontext/` (falls vorhanden) und Best Practices (keine Any-Regeln,
-   kleinste Netze, verschlüsselte Protokolle, Ablaufdatum, dokumentierter Business-Owner).
-3. Lücken als Rückfragen auflisten.
-4. Ablage `vault/Cockpit/50-Changes/fw-<kurzname>-<datum>.md` nach `_Templates/change.md` mit
-   ticketfertigem Abschnitt „Text für ServiceNow“.
+1. In strukturierte Regeln zerlegen und als Tabelle in die Change-Notiz schreiben
+   (Quelle | Ziel | Port/Proto | Richtung | Begründung | Laufzeit | Owner). Fehlende Angaben leer lassen – nicht erfinden.
+2. **Prüfung per Code (Pflicht):** `node dashboard/cli.mjs fw-lint "<pfad>" --write` – schreibt den Abschnitt
+   „Prüfung (automatisch)“ mit Befunden (FW001–FW012) gegen `methodik/firewall-policy.json`. Bewerte nicht selbst neu,
+   sondern ergänze nur fachlichen Kontext (z. B. warum eine Ausnahme vertretbar ist) unter „Prüfung (manuell)“.
+3. Rückfragen aus den Befunden ableiten (fehlende Laufzeit, Owner, zu große Netze …) und unter „Rückfragen“ auflisten.
+4. „Text für ServiceNow“: ticketfertig, mit Regeln, Begründung, Laufzeit, Ergebnis der automatischen Prüfung und
+   offenen Auflagen. Bei Ergebnis „blockiert“ keinen Antragstext, sondern die nötigen Korrekturen.
+5. `node dashboard/cli.mjs lint "<pfad>"` ausführen.

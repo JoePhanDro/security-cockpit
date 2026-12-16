@@ -130,10 +130,11 @@ Grundsatz: **Struktur, IDs, Prüfungen und Datenverarbeitung macht Code. Das LLM
 |---|---|---|
 | **Notiz-Gerüste** | `node dashboard/cli.mjs new <typ> --title "…" [--id …] [--set feld=wert]` | Vorlage, ID, Dateiname und Frontmatter kommen vom Code. Die Commands nutzen das verpflichtend. |
 | **Schema-Prüfung** | `node dashboard/cli.mjs lint [datei …]` | Prüft Pflichtfelder je `type`, Datumsformate, zulässige Werte, Wertebereiche, Muster (MITRE, Subscription-/Account-IDs), doppelte IDs und ob `[[System]]`-Links existieren. Läuft **automatisch nach jedem Job** (Ergebnis im Job-Fenster) und taucht unter „Jetzt wichtig“ auf. Regeln in `dashboard/lib/schema.mjs`. |
+| **Firewall-Prüfer** | `node dashboard/cli.mjs fw-lint <change.md\|regeln.csv> [--write] [--json]`, Dashboard-Karte „Changes · Firewall“ | Prüft Regeltabellen gegen `methodik/firewall-policy.json` (FW001–FW012): Any-Dienst und Any-Ziel, Admin-Zugänge (RDP/SSH/SMB/WinRM …) aus dem Internet, zu große interne/externe Netze, unsichere Protokolle (Telnet, FTP, HTTP, SNMPv2, LDAP ohne TLS, Redis …), breite Portbereiche, fehlende/abgelaufene/unbefristete Laufzeit, Owner, Begründung, Dubletten und Syntaxfehler. Ergebnis **ok / mit Auflagen / blockiert**. `--write` schreibt den Abschnitt „Prüfung (automatisch)“ in die Notiz und ersetzt ihn bei jedem Lauf. „Regeln prüfen“ prüft eingefügte Regeln, ohne etwas zu speichern. `/fw-change` nutzt die Prüfung verpflichtend und schreibt nur Rückfragen und den ServiceNow-Text. |
 | **IOC-Verarbeitung** | `node dashboard/cli.mjs iocs <incident> [--write]`, `kql-suggest <incident>` | Extrahiert per Regex IP, URL, Domain, E-Mail/UPN, SHA256/SHA1/MD5, CVE und MITRE, auch aus bereits defangten Texten. Normalisiert und defangt die Werte, blendet interne IPs aus und filtert Dateinamen heraus. **Passende KQL-Queries kommen mit befüllten `let`-Parametern.** Im Dashboard über den Button „IOCs“ am Incident. |
 
-**Tests:** `cd dashboard && npm test`. Es sind 15 Testfälle mit Node-Testrunner, temporärem Vault, Test-Register mit Formeln und Fake-`opencode`/`az`.
-Abgedeckt sind: Vault, Fristen, Tasks, IDs, Schema-Prüfung, Gerüste, IOCs, KQL-Parameter, Widgets, Meldefristen, Register-Lesen, RA-Export (Staging, Append, Sperrdatei, Doppelexport), Extraktion und ein Server-Durchlauf (Token, Host-Schutz, Job mit Git/Diff/Lint/Rückgängig, Nur-Lese-Frage).
+**Tests:** `cd dashboard && npm test`. Es sind 18 Testfälle mit Node-Testrunner, temporärem Vault, Test-Register mit Formeln und Fake-`opencode`/`az`.
+Abgedeckt sind: Firewall-Prüfer, Vault, Fristen, Tasks, IDs, Schema-Prüfung, Gerüste, IOCs, KQL-Parameter, Widgets, Meldefristen, Register-Lesen, RA-Export (Staging, Append, Sperrdatei, Doppelexport), Extraktion und ein Server-Durchlauf (Token, Host-Schutz, Job mit Git/Diff/Lint/Rückgängig, Nur-Lese-Frage).
 Die GitHub-Action `.github/workflows/test.yml` führt die Tests bei jedem Push aus (Node 20 und 22).
 
 ---
@@ -221,6 +222,7 @@ Erinnerungen: `crontab -e` → `0 8-17 * * 1-5 ~/security-cockpit/scripts/notify
 | Risiko-Skalen, Akzeptanzkriterien | `methodik/risk-methodik.md` (mit Management abstimmen) |
 | RA-Ablauf, `risks.json`-Schema | `methodik/risk-assessment.md` |
 | Excel-Spalten | `methodik/excel-mapping.json` |
+| Firewall-Standard (Netzgrößen, Admin-Ports, unsichere Protokolle, Laufzeit) | `methodik/firewall-policy.json` |
 | Agents / Commands | `.opencode/agents/`, `.opencode/commands/` (neue Commands erscheinen automatisch) |
 | Tabellen eurer Umgebung | `vault/Cockpit/90-Kontext/kql-schema.md` |
 | Repos | `vault/Cockpit/90-Kontext/repos.md` |

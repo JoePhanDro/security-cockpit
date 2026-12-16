@@ -10,6 +10,7 @@
 //   node dashboard/cli.mjs lint [datei …] [--json]          (Notizen gegen Schema prüfen; Exit 1 bei Fehlern)
 //   node dashboard/cli.mjs iocs <datei|-> [--json] [--write] [--private]   (IOCs extrahieren/defangen; --write: ins Incident-Frontmatter)
 //   node dashboard/cli.mjs kql-suggest <incident.md>         (passende KQL-Queries mit befüllten Parametern)
+//   node dashboard/cli.mjs fw-lint <change.md|regeln.csv|-> [--json] [--write] [--policy datei]   (Firewall-Regeln prüfen)
 //   node dashboard/cli.mjs new <typ> --title "…" [--id ID] [--name kurz] [--set feld=wert …]   (Notiz-Gerüst aus Vorlage)
 import fs from "node:fs";
 import { loadConfig } from "./lib/config.mjs";
@@ -89,6 +90,17 @@ if (cmd === "deadlines") {
     if (argv.includes("--json")) console.log(JSON.stringify(list, null, 2));
     else for (const i of list) console.log(`${i.type.padEnd(7)} ${i.defanged}${i.note ? `  (${i.note})` : ""}`);
   }
+} else if (cmd === "fw-lint") {
+  const { loadPolicy, parseRules, lintRules, toMarkdown, writeIntoNote } = await import("./lib/firewall.mjs");
+  const src = argv.find((a) => !a.startsWith("--"));
+  if (!src) { console.error("Change-Notiz, CSV oder - angeben"); process.exit(2); }
+  const text = src === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(src, "utf8");
+  const policyFile = opt("--policy");
+  const r = lintRules(parseRules(text), policyFile ? loadPolicy(policyFile) : loadPolicy());
+  if (argv.includes("--write") && src !== "-") { fs.writeFileSync(src, writeIntoNote(text, toMarkdown(r))); console.error(`Prüfung in ${src} geschrieben`); }
+  if (argv.includes("--json")) console.log(JSON.stringify(r, null, 2));
+  else console.log(toMarkdown(r).replace(/<!--.*?-->\n?/g, ""));
+  process.exit(r.verdict === "blockiert" ? 1 : 0);
 } else if (cmd === "lint") {
   const { lintVault } = await import("./lib/schema.mjs");
   const files = argv.filter((a) => !a.startsWith("--")).map((f) => f.replace(/^vault\//, "").replace(new RegExp(`^${config.cockpitFolder}/`), ""));
